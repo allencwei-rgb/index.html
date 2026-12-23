@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
-  <title>國軍版：台灣作戰區領土戰 v5.4（100%統一＋週日自動重置版）</title>
+  <title>國軍版：台灣作戰區領土戰 v5.5（鋼鐵雄心浮水印＋清單優化版）</title>
   <script src="https://cdn.tailwindcss.com"></script>
   <script src="https://d3js.org/d3.v7.min.js"></script>
   <script src="https://unpkg.com/topojson-client@3"></script>
@@ -21,6 +21,18 @@
     .town-frontline { stroke: #f87171 !important; stroke-width: 1.1 !important; stroke-dasharray: 2.5 1.5; }
     .town-locked { filter: saturate(0.72) brightness(0.84); }
     .town-dimmed { opacity: 0.14 !important; }
+    .hoi-watermark {
+      pointer-events: none;
+      user-select: none;
+      font-weight: 900;
+      text-anchor: middle;
+      dominant-baseline: middle;
+      letter-spacing: 0.18em;
+      paint-order: stroke;
+      stroke: rgba(0, 0, 0, 0.55);
+      stroke-width: 2px;
+      stroke-linejoin: round;
+    }
     @keyframes dashMove { to { stroke-dashoffset: -24; } }
     .sea-route-line { fill: none; stroke: #38bdf8; stroke-width: 1.2; stroke-dasharray: 5 3; vector-effect: non-scaling-stroke; animation: dashMove 1.1s linear infinite; pointer-events: none; }
     @keyframes floatUp { 0% { opacity: 1; transform: translate(-50%, -20%) scale(0.9); } 50% { transform: translate(-50%, -95%) scale(1.18); } 100% { opacity: 0; transform: translate(-50%, -150%) scale(1); } }
@@ -37,7 +49,7 @@
       <span class="bg-amber-500 text-black font-bold px-1.5 py-0.5 rounded text-[10px] shrink-0">保防宣導</span>
       <div class="overflow-hidden w-full">
         <span class="animate-marquee font-medium">
-          保密防諜，人人有責！v5.4 規則：單一陣營 100% 統一全圖即結束並出戰報，之後維持戰果直到每週日 24:00 自動重置（或管理員手動重置）！
+          保密防諜，人人有責！v5.5 全新《鋼鐵雄心》風格陣營浮水印上線，移除遮擋圓點，找小區清單已去重且整條方框都能點擊！
         </span>
       </div>
     </div>
@@ -55,7 +67,7 @@
             <span id="syncStatus" class="text-[10px] bg-yellow-950 border border-yellow-600 text-yellow-300 px-2 py-0.5 rounded font-mono-tech">🟡 連線中</span>
             <span id="weekCountdown" class="text-[10px] bg-sky-950 border border-sky-600 text-sky-300 px-2 py-0.5 rounded font-mono-tech">週結算計算中...</span>
           </h1>
-          <p class="text-[11px] text-emerald-300/80 font-mono-tech">v5.4 // 100%統一出戰報＋週日2400自動重置＋清單隔空打擊</p>
+          <p class="text-[11px] text-emerald-300/80 font-mono-tech">v5.5 // 浮水印版圖＋去重清單＋整條可點＋100%統一出戰報</p>
         </div>
       </div>
 
@@ -174,21 +186,22 @@
     </aside>
   </main>
 
+  <!-- 快速清單（整條方框皆可點擊，攻擊排最上面，已去重） -->
   <div id="targetListModal" class="hidden fixed inset-0 bg-black/80 backdrop-blur-sm z-50 flex items-center justify-center p-4">
     <div class="bg-[#1a221c] border-2 border-sky-400/80 rounded-2xl max-w-md w-full p-4 shadow-2xl flex flex-col max-h-[85vh]">
       <div class="flex items-center justify-between pb-2 mb-2 border-b border-[#3a4a3f]">
-        <h2 class="text-base font-black text-sky-300">🔍 快速清單（解決小區點不到）</h2>
-        <button onclick="document.getElementById('targetListModal').classList.add('hidden')" class="text-gray-400 hover:text-white font-bold">✕</button>
+        <h2 class="text-base font-black text-sky-300">🔍 快速清單（整條皆可點擊）</h2>
+        <button onclick="document.getElementById('targetListModal').classList.add('hidden')" class="text-gray-400 hover:text-white font-bold px-2">✕</button>
       </div>
-      <p class="text-[11px] text-gray-400 mb-2">列出可攻擊的前線、樞紐大港與敵方指揮所，直接點擊按鈕即可進行攻擊或補血：</p>
-      <div id="targetListBody" class="overflow-y-auto space-y-1.5 text-xs flex-1 pr-1"></div>
+      <p class="text-[11px] text-gray-400 mb-2">已自動合併同名重複區塊；<span class="text-red-400 font-bold">攻擊目標</span>固定排在最上方，直接點選整條方框即可行動：</p>
+      <div id="targetListBody" class="overflow-y-auto space-y-2 text-xs flex-1 pr-1"></div>
     </div>
   </div>
 
   <div id="factionModal" class="fixed inset-0 bg-black/80 backdrop-blur-sm z-50 flex items-center justify-center p-4">
     <div class="bg-[#1a221c] border-2 border-[#45594b] rounded-2xl max-w-2xl w-full p-6 shadow-2xl max-h-[90vh] overflow-y-auto">
       <div class="text-center mb-4">
-        <span class="inline-block bg-emerald-500/20 text-emerald-300 border border-emerald-500/40 text-xs font-bold px-3 py-1 rounded-full mb-2">MULTIPLAYER v5.4</span>
+        <span class="inline-block bg-emerald-500/20 text-emerald-300 border border-emerald-500/40 text-xs font-bold px-3 py-1 rounded-full mb-2">MULTIPLAYER v5.5</span>
         <h2 class="text-xl sm:text-2xl font-black text-white">選擇你的所屬陣營（9 大單位）</h2>
         <p class="text-xs sm:text-sm text-gray-400 mt-1">100% 統一出戰報｜每週日 24:00 自動重置</p>
       </div>
@@ -269,7 +282,7 @@
     let townsData = [], initialCapitals = {}, capitals = {};
     let pendingUpdates = {}, pendingDmgCap = {}, pendingClicks = {}, townClicks = {};
     let lastChatIds = new Set(), gameEndedThisWeek = false;
-    let svgSelection, mapGroup, routesGroup, markersGroup, zoomBehavior, pathGen;
+    let svgSelection, mapGroup, routesGroup, watermarkGroup, zoomBehavior, pathGen;
 
     function init() {
       renderFactionModal();
@@ -281,7 +294,6 @@
       updateWeekCountdown();
     }
 
-    // 週日 24:00 倒數與自動重置
     function updateWeekCountdown() {
       const now = new Date();
       const day = now.getDay();
@@ -290,9 +302,7 @@
       const diff = Math.max(0, target - now);
       const d = Math.floor(diff / 86400000), h = Math.floor((diff % 86400000) / 3600000), m = Math.floor((diff % 3600000) / 60000), s = Math.floor((diff % 60000) / 1000);
       document.getElementById('weekCountdown').textContent = `週重置 ${d}天${h}時${m}分${s}秒`;
-      if (diff <= 1000 && townsData.length > 0) {
-        autoWeeklyReset();
-      }
+      if (diff <= 1000 && townsData.length > 0) autoWeeklyReset();
     }
 
     async function autoWeeklyReset() {
@@ -307,7 +317,6 @@
       syncFromCloud();
     }
 
-    // 改回必須 100% 統一全圖才結束比賽出戰報
     function checkFullMapVictory() {
       if (townsData.length === 0 || gameEndedThisWeek) return;
       const firstOwner = townsData[0].owner;
@@ -423,9 +432,15 @@
       const pat = defs.append('pattern').attr('id', 'cutSupplyPattern').attr('width', 6).attr('height', 6).attr('patternUnits', 'userSpaceOnUse').attr('patternTransform', 'rotate(45)');
       pat.append('rect').attr('width', 6).attr('height', 6).attr('fill', 'rgba(15,23,18,0.4)');
       pat.append('line').attr('x1', 0).attr('y1', 0).attr('x2', 0).attr('y2', 6).attr('stroke', '#facc15').attr('stroke-width', 1.6).attr('stroke-opacity', 0.6);
-      zoomBehavior = d3.zoom().scaleExtent([1, 24]).on('zoom', e => { mapGroup.attr('transform', e.transform); routesGroup.attr('transform', e.transform); markersGroup.attr('transform', e.transform); });
+      zoomBehavior = d3.zoom().scaleExtent([1, 24]).on('zoom', e => {
+        mapGroup.attr('transform', e.transform);
+        routesGroup.attr('transform', e.transform);
+        watermarkGroup.attr('transform', e.transform);
+      });
       svgSelection.call(zoomBehavior);
-      mapGroup = svgSelection.append('g'); routesGroup = svgSelection.append('g'); markersGroup = svgSelection.append('g').style('pointer-events', 'none');
+      mapGroup = svgSelection.append('g');
+      routesGroup = svgSelection.append('g');
+      watermarkGroup = svgSelection.append('g').style('pointer-events', 'none'); // 浮水印層完全穿透不擋點擊
       const projection = d3.geoMercator().fitExtent([[24, 24], [width - 24, height - 24]], geojson);
       pathGen = d3.geoPath().projection(projection);
       townsData.forEach(d => { d.centroid = pathGen.centroid(d.feature); });
@@ -476,6 +491,7 @@
       } else b.classList.add('hidden');
     }
 
+    // 《鋼鐵雄心》風格陣營版圖浮水印（完全無方塊、無圓點、不擋點擊）
     function refreshAllVisuals() {
       d3.selectAll('.town-path').each(function(d) {
         const isMine = d.owner === playerFaction, isFront = !isMine && canAttackTown(d, playerFaction), f = FACTIONS[d.owner];
@@ -488,25 +504,79 @@
           });
       });
 
-      markersGroup.selectAll('*').remove();
-      Object.entries(capitals).forEach(([fid, idx]) => {
-        const t = townsData[idx]; if (!t || t.owner !== fid) return;
-        markersGroup.append('circle').attr('cx', t.centroid[0]).attr('cy', t.centroid[1]).attr('r', 2.2)
-          .attr('fill', '#fde047').attr('stroke', FACTIONS[fid].color).attr('stroke-width', 0.8);
+      watermarkGroup.selectAll('*').remove();
+      Object.values(FACTIONS).forEach(f => {
+        const owned = townsData.filter(t => t.owner === f.id && Number.isFinite(t.centroid[0]) && Number.isFinite(t.centroid[1]));
+        if (owned.length === 0) return;
+
+        // 取平均質心位置放置浮水印
+        const avgX = d3.mean(owned, d => d.centroid[0]);
+        const avgY = d3.mean(owned, d => d.centroid[1]);
+        const fontSize = Math.max(8, Math.min(28, 7 + Math.sqrt(owned.length) * 1.15));
+
+        watermarkGroup.append('text')
+          .attr('class', 'hoi-watermark')
+          .attr('x', avgX)
+          .attr('y', avgY)
+          .attr('font-size', `${fontSize}px`)
+          .attr('fill', '#ffffff')
+          .attr('fill-opacity', owned.length > 3 ? 0.36 : 0.25)
+          .text(f.name);
       });
     }
 
+    // 快速清單：自動去重＋攻擊排在補血上面＋整條方框皆可點擊
     function openTargetListModal() {
       const box = document.getElementById('targetListBody');
-      const targets = townsData.filter(t => canAttackTown(t, playerFaction) || t.terrain.isHub || Object.values(capitals).includes(t.idx));
-      targets.sort((a, b) => (b.terrain.isHub ? 1 : 0) - (a.terrain.isHub ? 1 : 0) || a.hp - b.hp);
-      if (targets.length === 0) box.innerHTML = `<p class="text-gray-400 text-center py-4">目前沒有可攻擊的前線目標。</p>`;
-      else box.innerHTML = targets.slice(0, 60).map(t => {
-        const f = FACTIONS[t.owner], canAtk = canAttackTown(t, playerFaction);
-        return `<div class="flex items-center justify-between bg-[#121814] border border-[#2f3d33] rounded-lg px-2.5 py-1.5"><div><div class="font-bold text-white flex items-center gap-1"><span class="w-2 h-2 rounded-full" style="background:${f.color}"></span>${t.terrain.isHub ? '⚓ ' : ''}${t.fullName}</div><div class="text-[10px] text-gray-400 font-mono-tech">HP: ${t.hp.toLocaleString()} / ${t.maxHp.toLocaleString()}</div></div><button onclick="executeActionOnTown('${t.id}')" class="px-2.5 py-1 rounded text-[11px] font-bold ${t.owner === playerFaction ? 'bg-emerald-700 text-white' : (canAtk ? 'bg-red-600 text-white' : 'bg-gray-700 text-gray-300')}">${t.owner === playerFaction ? '補血' : (canAtk ? '攻擊' : '非前線')}</button></div>`;
-      }).join('');
+      // 1. 依 fullName 去重，保留血量最低的那一塊
+      const uniqueMap = new Map();
+      townsData.forEach(t => {
+        const isAtk = t.owner !== playerFaction && canAttackTown(t, playerFaction);
+        const isHeal = t.owner === playerFaction && t.supplied;
+        if (!isAtk && !isHeal && !t.terrain.isHub) return;
+
+        const existing = uniqueMap.get(t.fullName);
+        if (!existing || t.hp < existing.hp) {
+          uniqueMap.set(t.fullName, t);
+        }
+      });
+
+      const list = Array.from(uniqueMap.values());
+
+      // 2. 排序：攻擊目標永遠在補血目標上面 -> 血量由低到高 -> 樞紐大港優先
+      list.sort((a, b) => {
+        const aIsAtk = (a.owner !== playerFaction && canAttackTown(a, playerFaction)) ? 1 : 0;
+        const bIsAtk = (b.owner !== playerFaction && canAttackTown(b, playerFaction)) ? 1 : 0;
+        if (aIsAtk !== bIsAtk) return bIsAtk - aIsAtk; // 攻擊優先排上面
+        return a.hp - b.hp;
+      });
+
+      if (list.length === 0) {
+        box.innerHTML = `<p class="text-gray-400 text-center py-4">目前沒有可操作的目標。</p>`;
+      } else {
+        box.innerHTML = list.slice(0, 60).map(t => {
+          const f = FACTIONS[t.owner];
+          const isMine = t.owner === playerFaction;
+          const borderCls = isMine ? 'border-emerald-700/70 hover:bg-emerald-950/60' : 'border-red-600/70 hover:bg-red-950/60';
+          const tagCls = isMine ? 'text-emerald-300' : 'text-red-400';
+          const tagText = isMine ? '補血' : '攻擊';
+          return `
+            <button onclick="executeActionOnTown('${t.id}')" class="w-full text-left flex items-center justify-between bg-[#121814] border ${borderCls} rounded-xl px-3.5 py-2.5 transition active:scale-[0.98]">
+              <div>
+                <div class="font-bold text-white flex items-center gap-1.5 text-sm">
+                  <span class="w-2.5 h-2.5 rounded-full shrink-0" style="background:${f.color}"></span>
+                  <span>${t.terrain.isHub ? '⚓ ' : ''}${t.fullName}</span>
+                </div>
+                <div class="text-[11px] text-gray-400 font-mono-tech mt-0.5">HP: ${t.hp.toLocaleString()} / ${t.maxHp.toLocaleString()}</div>
+              </div>
+              <span class="text-xs font-black ${tagCls} shrink-0">${tagText}</span>
+            </button>
+          `;
+        }).join('');
+      }
       document.getElementById('targetListModal').classList.remove('hidden');
     }
+
     function executeActionOnTown(id) {
       const t = townsData.find(x => x.id === id); if (!t) return;
       handleTownClick({ clientX: window.innerWidth / 2, clientY: window.innerHeight / 2 }, t);
