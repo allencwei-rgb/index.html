@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
-  <title>國軍版：台灣作戰區領土戰 v5.2（平衡拉鋸版）</title>
+  <title>國軍版：台灣作戰區領土戰 v5.4（100%統一＋週日自動重置版）</title>
   <script src="https://cdn.tailwindcss.com"></script>
   <script src="https://d3js.org/d3.v7.min.js"></script>
   <script src="https://unpkg.com/topojson-client@3"></script>
@@ -37,7 +37,7 @@
       <span class="bg-amber-500 text-black font-bold px-1.5 py-0.5 rounded text-[10px] shrink-0">保防宣導</span>
       <div class="overflow-hidden w-full">
         <span class="animate-marquee font-medium">
-          保密防諜，人人有責！v5.2 平衡拉鋸版上線：單次點擊 50、血量回歸 1萬～3萬、單區每1.5秒上限吃 1,500 傷害，無休戰盾隨時可搶回！
+          保密防諜，人人有責！v5.4 規則：單一陣營 100% 統一全圖即結束並出戰報，之後維持戰果直到每週日 24:00 自動重置（或管理員手動重置）！
         </span>
       </div>
     </div>
@@ -55,7 +55,7 @@
             <span id="syncStatus" class="text-[10px] bg-yellow-950 border border-yellow-600 text-yellow-300 px-2 py-0.5 rounded font-mono-tech">🟡 連線中</span>
             <span id="weekCountdown" class="text-[10px] bg-sky-950 border border-sky-600 text-sky-300 px-2 py-0.5 rounded font-mono-tech">週結算計算中...</span>
           </h1>
-          <p class="text-[11px] text-emerald-300/80 font-mono-tech">v5.2 // 單次50＋單區傷害上限＋三大戰役統計＋9大陣營</p>
+          <p class="text-[11px] text-emerald-300/80 font-mono-tech">v5.4 // 100%統一出戰報＋週日2400自動重置＋清單隔空打擊</p>
         </div>
       </div>
 
@@ -65,6 +65,7 @@
           <span id="currentFactionDot" class="w-2.5 h-2.5 rounded-full bg-blue-500 inline-block"></span>
           <span id="currentFactionName" class="font-bold text-white">第三作戰區</span>
         </div>
+        <button onclick="openTargetListModal()" class="text-xs bg-sky-900/80 hover:bg-sky-800 border border-sky-400/70 text-sky-200 px-2.5 py-1.5 rounded-lg font-bold transition">🔍 找小區/港口</button>
         <button onclick="openFactionModal()" class="text-xs bg-[#2c3a30] hover:bg-[#384a3d] border border-[#4a5e50] text-amber-300 px-2.5 py-1.5 rounded-lg font-bold transition">切換陣營</button>
         <button onclick="resetCloudConfirm()" class="text-xs bg-red-950/70 hover:bg-red-900 border border-red-500/70 text-red-200 px-2.5 py-1.5 rounded-lg font-bold transition">🔒 管理員重置</button>
       </div>
@@ -73,6 +74,11 @@
 
   <div id="hqPenaltyBanner" class="hidden bg-red-950/95 border-b border-red-500/80 py-1.5 px-4 text-center text-xs font-bold text-red-200">
     <span id="hqPenaltyText"></span>
+  </div>
+
+  <div id="endedBanner" class="hidden bg-amber-950/95 border-b border-amber-400 py-1.5 px-4 text-center text-xs font-bold text-amber-200">
+    <span>🏆 本週戰役已結束！戰報已鎖定，等待每週日 24:00 自動重置（或由管理員手動重置）。</span>
+    <button onclick="document.getElementById('victoryModal').classList.remove('hidden')" class="ml-2 underline text-amber-300">查看戰報</button>
   </div>
 
   <div id="buffBanner" class="hidden bg-emerald-950/90 border-b border-emerald-500/60 py-1.5 text-center text-xs font-bold text-emerald-300">
@@ -122,7 +128,7 @@
         </div>
 
         <div class="absolute bottom-2 left-2 z-20 bg-[#111512]/85 border border-[#3a4a3f] rounded-lg px-2 py-1 text-[10px] text-gray-300 pointer-events-none">
-          雙指縮放最高 24x｜每 1.5s 單區上限吃 1,500 傷害
+          需 100% 統一全圖才出戰報｜每週日 24:00 自動重置
         </div>
 
         <svg id="taiwanMapSvg" class="w-full h-full select-none"></svg>
@@ -168,18 +174,28 @@
     </aside>
   </main>
 
+  <div id="targetListModal" class="hidden fixed inset-0 bg-black/80 backdrop-blur-sm z-50 flex items-center justify-center p-4">
+    <div class="bg-[#1a221c] border-2 border-sky-400/80 rounded-2xl max-w-md w-full p-4 shadow-2xl flex flex-col max-h-[85vh]">
+      <div class="flex items-center justify-between pb-2 mb-2 border-b border-[#3a4a3f]">
+        <h2 class="text-base font-black text-sky-300">🔍 快速清單（解決小區點不到）</h2>
+        <button onclick="document.getElementById('targetListModal').classList.add('hidden')" class="text-gray-400 hover:text-white font-bold">✕</button>
+      </div>
+      <p class="text-[11px] text-gray-400 mb-2">列出可攻擊的前線、樞紐大港與敵方指揮所，直接點擊按鈕即可進行攻擊或補血：</p>
+      <div id="targetListBody" class="overflow-y-auto space-y-1.5 text-xs flex-1 pr-1"></div>
+    </div>
+  </div>
+
   <div id="factionModal" class="fixed inset-0 bg-black/80 backdrop-blur-sm z-50 flex items-center justify-center p-4">
     <div class="bg-[#1a221c] border-2 border-[#45594b] rounded-2xl max-w-2xl w-full p-6 shadow-2xl max-h-[90vh] overflow-y-auto">
       <div class="text-center mb-4">
-        <span class="inline-block bg-emerald-500/20 text-emerald-300 border border-emerald-500/40 text-xs font-bold px-3 py-1 rounded-full mb-2">MULTIPLAYER v5.2</span>
+        <span class="inline-block bg-emerald-500/20 text-emerald-300 border border-emerald-500/40 text-xs font-bold px-3 py-1 rounded-full mb-2">MULTIPLAYER v5.4</span>
         <h2 class="text-xl sm:text-2xl font-black text-white">選擇你的所屬陣營（9 大單位）</h2>
-        <p class="text-xs sm:text-sm text-gray-400 mt-1">單次 50｜v4.2 血量｜單區傷害上限保護</p>
+        <p class="text-xs sm:text-sm text-gray-400 mt-1">100% 統一出戰報｜每週日 24:00 自動重置</p>
       </div>
       <div id="factionOptionsGrid" class="grid grid-cols-1 sm:grid-cols-2 gap-2.5"></div>
     </div>
   </div>
 
-  <!-- 戰役結束結算視窗（含三個重大戰役） -->
   <div id="victoryModal" class="hidden fixed inset-0 bg-black/85 backdrop-blur-sm z-50 flex items-center justify-center p-4">
     <div class="bg-[#1a221c] border-2 border-amber-400 rounded-2xl max-w-md w-full p-6 text-center shadow-2xl">
       <div class="text-4xl mb-2">🏆</div>
@@ -189,14 +205,15 @@
         <div class="text-xs font-black text-amber-400 mb-2">⚔️ 本輪三大重大戰役（最高點擊鄉鎮）</div>
         <div id="topBattlesList" class="space-y-1.5 text-xs text-gray-200"></div>
       </div>
+      <p class="text-[11px] text-gray-400 mb-3">戰果已鎖定，將於本週日 24:00 自動重置開啟新一輪戰役（管理員亦可手動重置）。</p>
       <button onclick="document.getElementById('victoryModal').classList.add('hidden')" class="bg-amber-500 hover:bg-amber-400 text-black font-black px-5 py-2 rounded-lg text-sm">確認</button>
     </div>
   </div>
 
   <script>
     const DB_URL = 'https://taiwan-fight-default-rtdb.asia-southeast1.firebasedatabase.app';
-    const ADMIN_PIN = '8888'; // 管理員重置密碼（可自行修改）
-    const MAX_DMG_PER_BATCH = 1500; // 單一鄉鎮每 1.5 秒內最多承受的傷害上限
+    const ADMIN_PIN = '8888';
+    const MAX_DMG_PER_BATCH = 1500;
 
     const FACTIONS = {
       f1: { id: 'f1', name: '第一作戰區', flag: '一', desc: '澎湖縣', color: '#06b6d4', dark: '#0e7490', capitalHint: ['馬公'] },
@@ -234,7 +251,6 @@
       return 'f3';
     }
 
-    // 鄉鎮血量回歸 v4.2 版數值（10,000 ~ 30,000 HP）
     function getTerrainInfo(county, town) {
       const isHub = HUB_PORTS.some(h => h.match(county, town));
       const isCoast = isHub || COAST_KEYWORDS.some(k => town.includes(k));
@@ -250,15 +266,9 @@
     let lastClickTime = 0;
     let playerFaction = localStorage.getItem('tw_mp_faction') || 'f3';
     let energy = 0, multiplier = 1, buffTimeout = null, currentFilter = 'all';
-    let townsData = [];
-    let initialCapitals = {};
-    let capitals = {};
-    let pendingUpdates = {};
-    let pendingDmgCap = {};   // 單一鄉鎮本批次已承受傷害
-    let pendingClicks = {};   // 批次累計點擊數（三大戰役統計用）
-    let townClicks = {};      // 雲端同步回來的累計點擊數
-    let lastChatIds = new Set();
-    let gameEndedThisWeek = false;
+    let townsData = [], initialCapitals = {}, capitals = {};
+    let pendingUpdates = {}, pendingDmgCap = {}, pendingClicks = {}, townClicks = {};
+    let lastChatIds = new Set(), gameEndedThisWeek = false;
     let svgSelection, mapGroup, routesGroup, markersGroup, zoomBehavior, pathGen;
 
     function init() {
@@ -271,31 +281,40 @@
       updateWeekCountdown();
     }
 
+    // 週日 24:00 倒數與自動重置
     function updateWeekCountdown() {
       const now = new Date();
       const day = now.getDay();
       const daysUntilSunEnd = (day === 0) ? 0 : (7 - day);
       const target = new Date(now.getFullYear(), now.getMonth(), now.getDate() + daysUntilSunEnd, 23, 59, 59);
       const diff = Math.max(0, target - now);
-
-      const d = Math.floor(diff / 86400000);
-      const h = Math.floor((diff % 86400000) / 3600000);
-      const m = Math.floor((diff % 3600000) / 60000);
-      const s = Math.floor((diff % 60000) / 1000);
-      document.getElementById('weekCountdown').textContent = `週結算 ${d}天${h}時${m}分${s}秒`;
-
-      if (diff <= 1000 && !gameEndedThisWeek && townsData.length > 0) {
-        gameEndedThisWeek = true;
-        triggerGameEnd('每週日 24:00 戰役時間到！');
+      const d = Math.floor(diff / 86400000), h = Math.floor((diff % 86400000) / 3600000), m = Math.floor((diff % 3600000) / 60000), s = Math.floor((diff % 60000) / 1000);
+      document.getElementById('weekCountdown').textContent = `週重置 ${d}天${h}時${m}分${s}秒`;
+      if (diff <= 1000 && townsData.length > 0) {
+        autoWeeklyReset();
       }
     }
 
+    async function autoWeeklyReset() {
+      townsData.forEach(t => { t.owner = getFactionByCounty(t.county); t.hp = t.maxHp; });
+      townClicks = {}; assignSpecialStrongholds(); assignInitialCapitals();
+      gameEndedThisWeek = false;
+      document.getElementById('endedBanner').classList.add('hidden');
+      document.getElementById('victoryModal').classList.add('hidden');
+      await pushFullMapToCloud();
+      try { await fetch(`${DB_URL}/clicks.json`, { method: 'DELETE' }); } catch (e) {}
+      await postCloudChat('system', '每週日 24:00 已到，全服自動重置，新一輪戰役開始！', '系統');
+      syncFromCloud();
+    }
+
+    // 改回必須 100% 統一全圖才結束比賽出戰報
     function checkFullMapVictory() {
       if (townsData.length === 0 || gameEndedThisWeek) return;
       const firstOwner = townsData[0].owner;
       if (townsData.every(t => t.owner === firstOwner)) {
         gameEndedThisWeek = true;
-        triggerGameEnd(`【${FACTIONS[firstOwner].name}】統一全台灣！`);
+        document.getElementById('endedBanner').classList.remove('hidden');
+        triggerGameEnd(`【${FACTIONS[firstOwner].name}】100% 統一全台灣！`);
       }
     }
 
@@ -304,24 +323,16 @@
       townsData.forEach(t => counts[t.owner]++);
       const top = Object.entries(counts).sort((a, b) => b[1] - a[1])[0];
       document.getElementById('victoryTitle').textContent = reason;
-      document.getElementById('victoryDesc').textContent = `本輪勝出陣營為【${FACTIONS[top[0]].name}】，共佔領 ${top[1]} 個鄉鎮！`;
+      document.getElementById('victoryDesc').textContent = `本輪勝出陣營為【${FACTIONS[top[0]].name}】，共佔領 ${top[1]} / ${townsData.length} 個鄉鎮（100% 統一）！`;
 
-      // 顯示三大重大戰役（最多點擊鄉鎮 Top 3）
-      const topBattles = townsData
-        .map(t => ({ name: t.fullName, clicks: townClicks[t.id] || 0 }))
-        .sort((a, b) => b.clicks - a.clicks)
-        .slice(0, 3);
+      const topBattles = townsData.map(t => ({ name: t.fullName, clicks: townClicks[t.id] || 0 })).sort((a, b) => b.clicks - a.clicks).slice(0, 3);
       const medals = ['🥇', '🥈', '🥉'];
-      document.getElementById('topBattlesList').innerHTML = topBattles
-        .map((b, i) => `<div class="flex justify-between"><span>${medals[i]} ${b.name}</span><span class="font-mono-tech text-amber-300 font-bold">${b.clicks.toLocaleString()} 次</span></div>`)
-        .join('');
-
+      document.getElementById('topBattlesList').innerHTML = topBattles.map((b, i) => `<div class="flex justify-between"><span>${medals[i]} ${b.name}</span><span class="font-mono-tech text-amber-300 font-bold">${b.clicks.toLocaleString()} 次</span></div>`).join('');
       document.getElementById('victoryModal').classList.remove('hidden');
     }
 
     function setSyncBadge(ok, text) {
-      const el = document.getElementById('syncStatus');
-      el.textContent = text;
+      const el = document.getElementById('syncStatus'); el.textContent = text;
       el.className = ok ? 'text-[10px] bg-emerald-950 border border-emerald-500 text-emerald-300 px-2 py-0.5 rounded font-mono-tech' : 'text-[10px] bg-red-950 border border-red-500 text-red-300 px-2 py-0.5 rounded font-mono-tech';
     }
 
@@ -330,11 +341,9 @@
       let topo = null;
       for (const url of urls) { try { const res = await fetch(url); if (res.ok) { topo = await res.json(); break; } } catch (e) {} }
       if (!topo) { document.getElementById('mapLoading').innerHTML = `<p class="text-red-400 font-bold text-sm">圖資載入失敗。</p>`; return; }
-
       const objKey = Object.keys(topo.objects)[0];
       const geojson = topojson.feature(topo, topo.objects[objKey]);
       const neighborLists = topojson.neighbors(topo.objects[objKey].geometries);
-
       townsData = geojson.features.map((feat, idx) => {
         const p = feat.properties || {};
         const county = p.COUNTYNAME || p.county || p.C_Name || '未知縣市';
@@ -343,11 +352,7 @@
         const terrain = getTerrainInfo(county, town);
         return { idx, id: `t_${idx}`, county, name: town, fullName: `${county} ${town}`, owner, terrain, hp: terrain.maxHp, maxHp: terrain.maxHp, neighbors: neighborLists[idx] || [], supplied: true, centroid: [0, 0], feature: feat };
       });
-
-      assignSpecialStrongholds();
-      assignInitialCapitals();
-      drawRealMap(geojson);
-      await syncFromCloud(true);
+      assignSpecialStrongholds(); assignInitialCapitals(); drawRealMap(geojson); await syncFromCloud(true);
       document.getElementById('mapLoading').classList.add('hidden');
     }
 
@@ -360,7 +365,6 @@
       const hqSpot = townsData.find(t => t.county.includes('臺北') && (t.name.includes('內湖') || t.name.includes('松山')));
       if (hqSpot) hqSpot.owner = 'hq';
     }
-
     function assignInitialCapitals() {
       Object.keys(FACTIONS).forEach(fid => {
         const hints = FACTIONS[fid].capitalHint;
@@ -386,69 +390,30 @@
             }
           });
         }
-        // 同步點擊次數統計
-        try {
-          const clkRes = await fetch(`${DB_URL}/clicks.json`);
-          if (clkRes.ok) {
-            const clkData = await clkRes.json();
-            if (clkData) townClicks = clkData;
-          }
-        } catch (e) {}
-
-        recomputeSupplyAndCapitals();
-        checkFullMapVictory();
-        refreshAllVisuals();
-        updateStats();
-        setSyncBadge(true, '🟢 雲端連線中');
-
+        try { const clkRes = await fetch(`${DB_URL}/clicks.json`); if (clkRes.ok) { const d = await clkRes.json(); if (d) townClicks = d; } } catch (e) {}
+        recomputeSupplyAndCapitals(); checkFullMapVictory(); refreshAllVisuals(); updateStats(); setSyncBadge(true, '🟢 雲端連線中');
         const chatRes = await fetch(`${DB_URL}/chat.json?orderBy="$key"&limitToLast=25`);
-        if (chatRes.ok) {
-          const msgs = await chatRes.json();
-          if (msgs) Object.entries(msgs).forEach(([k, v]) => { if (!lastChatIds.has(k)) { lastChatIds.add(k); addChatMessage(v.type || 'ally', v.text, v.sender || ''); } });
-        }
+        if (chatRes.ok) { const msgs = await chatRes.json(); if (msgs) Object.entries(msgs).forEach(([k, v]) => { if (!lastChatIds.has(k)) { lastChatIds.add(k); addChatMessage(v.type || 'ally', v.text, v.sender || ''); } }); }
       } catch (e) { setSyncBadge(false, '🔴 同步失敗'); }
     }
 
-    async function pushFullMapToCloud() {
-      const payload = {}; townsData.forEach(t => { payload[t.id] = { o: t.owner, h: t.hp }; });
-      await fetch(`${DB_URL}/towns.json`, { method: 'PUT', body: JSON.stringify(payload) });
-    }
-
+    async function pushFullMapToCloud() { const p = {}; townsData.forEach(t => { p[t.id] = { o: t.owner, h: t.hp }; }); await fetch(`${DB_URL}/towns.json`, { method: 'PUT', body: JSON.stringify(p) }); }
     async function flushPendingUpdates() {
-      const keys = Object.keys(pendingUpdates);
-      const clickKeys = Object.keys(pendingClicks);
-      pendingDmgCap = {}; // 重置每 1.5 秒的單區傷害上限
-
-      if (keys.length > 0) {
-        const batch = { ...pendingUpdates }; pendingUpdates = {};
-        try { await fetch(`${DB_URL}/towns.json`, { method: 'PATCH', body: JSON.stringify(batch) }); } catch (e) { pendingUpdates = { ...batch, ...pendingUpdates }; }
-      }
-      if (clickKeys.length > 0) {
-        const cBatch = {};
-        clickKeys.forEach(id => { cBatch[id] = (townClicks[id] || 0); });
-        pendingClicks = {};
-        try { await fetch(`${DB_URL}/clicks.json`, { method: 'PATCH', body: JSON.stringify(cBatch) }); } catch (e) {}
-      }
+      const keys = Object.keys(pendingUpdates), clickKeys = Object.keys(pendingClicks); pendingDmgCap = {};
+      if (keys.length > 0) { const batch = { ...pendingUpdates }; pendingUpdates = {}; try { await fetch(`${DB_URL}/towns.json`, { method: 'PATCH', body: JSON.stringify(batch) }); } catch (e) { pendingUpdates = { ...batch, ...pendingUpdates }; } }
+      if (clickKeys.length > 0) { const cBatch = {}; clickKeys.forEach(id => { cBatch[id] = (townClicks[id] || 0); }); pendingClicks = {}; try { await fetch(`${DB_URL}/clicks.json`, { method: 'PATCH', body: JSON.stringify(cBatch) }); } catch (e) {} }
     }
-
     async function resetCloudConfirm() {
       const pin = prompt('請輸入管理員重置密碼：');
-      if (pin !== ADMIN_PIN) { if (pin !== null) alert('密碼錯誤，只有管理員可以重置全服地圖！'); return; }
+      if (pin !== ADMIN_PIN) { if (pin !== null) alert('密碼錯誤！'); return; }
       if (!confirm('確定要將全服 368 個鄉鎮與點擊紀錄重置回開局狀態嗎？')) return;
       townsData.forEach(t => { t.owner = getFactionByCounty(t.county); t.hp = t.maxHp; });
-      townClicks = {};
-      assignSpecialStrongholds();
-      assignInitialCapitals();
-      gameEndedThisWeek = false;
-      await pushFullMapToCloud();
-      try { await fetch(`${DB_URL}/clicks.json`, { method: 'DELETE' }); } catch (e) {}
-      await postCloudChat('system', '管理員已重置全服地圖，新一輪戰役開始！', '系統');
-      syncFromCloud();
+      townClicks = {}; assignSpecialStrongholds(); assignInitialCapitals(); gameEndedThisWeek = false;
+      document.getElementById('endedBanner').classList.add('hidden');
+      await pushFullMapToCloud(); try { await fetch(`${DB_URL}/clicks.json`, { method: 'DELETE' }); } catch (e) {}
+      await postCloudChat('system', '管理員已重置全服地圖，新一輪戰役開始！', '系統'); syncFromCloud();
     }
-
-    async function postCloudChat(type, text, sender) {
-      try { await fetch(`${DB_URL}/chat.json`, { method: 'POST', body: JSON.stringify({ type, text, sender, ts: Date.now() }) }); } catch (e) {}
-    }
+    async function postCloudChat(type, text, sender) { try { await fetch(`${DB_URL}/chat.json`, { method: 'POST', body: JSON.stringify({ type, text, sender, ts: Date.now() }) }); } catch (e) {} }
 
     function drawRealMap(geojson) {
       const container = document.getElementById('mapContainer');
@@ -458,13 +423,9 @@
       const pat = defs.append('pattern').attr('id', 'cutSupplyPattern').attr('width', 6).attr('height', 6).attr('patternUnits', 'userSpaceOnUse').attr('patternTransform', 'rotate(45)');
       pat.append('rect').attr('width', 6).attr('height', 6).attr('fill', 'rgba(15,23,18,0.4)');
       pat.append('line').attr('x1', 0).attr('y1', 0).attr('x2', 0).attr('y2', 6).attr('stroke', '#facc15').attr('stroke-width', 1.6).attr('stroke-opacity', 0.6);
-
-      zoomBehavior = d3.zoom().scaleExtent([1, 24]).on('zoom', e => {
-        mapGroup.attr('transform', e.transform); routesGroup.attr('transform', e.transform); markersGroup.attr('transform', e.transform);
-      });
+      zoomBehavior = d3.zoom().scaleExtent([1, 24]).on('zoom', e => { mapGroup.attr('transform', e.transform); routesGroup.attr('transform', e.transform); markersGroup.attr('transform', e.transform); });
       svgSelection.call(zoomBehavior);
       mapGroup = svgSelection.append('g'); routesGroup = svgSelection.append('g'); markersGroup = svgSelection.append('g').style('pointer-events', 'none');
-
       const projection = d3.geoMercator().fitExtent([[24, 24], [width - 24, height - 24]], geojson);
       pathGen = d3.geoPath().projection(projection);
       townsData.forEach(d => { d.centroid = pathGen.centroid(d.feature); });
@@ -492,39 +453,27 @@
       if (fid === 'hq') return true;
       if (fid === 'f6' && t.terrain.isPort) return true;
       if (t.neighbors.some(n => townsData[n] && townsData[n].owner === fid)) return true;
-      if (t.terrain.isPort) {
-        if (townsData.some(x => x.owner === fid && x.terrain.isHub)) return true;
-        if (getFixedSeaNeighbors(t).some(n => n.owner === fid)) return true;
-      }
+      if (t.terrain.isPort) { if (townsData.some(x => x.owner === fid && x.terrain.isHub)) return true; if (getFixedSeaNeighbors(t).some(n => n.owner === fid)) return true; }
       return t.neighbors.length === 0;
     }
-
-    function isHqLost(fid) {
-      const initIdx = initialCapitals[fid];
-      return initIdx !== undefined && townsData[initIdx] && townsData[initIdx].owner !== fid;
-    }
+    function isHqLost(fid) { const i = initialCapitals[fid]; return i !== undefined && townsData[i] && townsData[i].owner !== fid; }
 
     function recomputeSupplyAndCapitals() {
       townsData.forEach(t => t.supplied = (t.owner === 'reserve' || t.owner === 'hq'));
       Object.keys(FACTIONS).forEach(fid => {
-        const my = townsData.filter(t => t.owner === fid); if (!my.length) return;
+        const my = townsData.filter(t => t.owner === fid); if (!my.length) { delete capitals[fid]; return; }
         const initIdx = initialCapitals[fid];
         capitals[fid] = (initIdx !== undefined && townsData[initIdx].owner === fid) ? initIdx : my.sort((a, b) => b.maxHp - a.maxHp)[0].idx;
         if (fid === 'reserve' || fid === 'hq') return;
         const q = [capitals[fid]], v = new Set([capitals[fid]]);
         my.forEach(t => { if (t.terrain.isHub && !v.has(t.idx)) { v.add(t.idx); q.push(t.idx); } });
-        while (q.length) {
-          const curr = townsData[q.shift()]; curr.supplied = true;
-          curr.neighbors.forEach(n => { if (townsData[n] && townsData[n].owner === fid && !v.has(n)) { v.add(n); q.push(n); } });
-        }
+        while (q.length) { const curr = townsData[q.shift()]; curr.supplied = true; curr.neighbors.forEach(n => { if (townsData[n] && townsData[n].owner === fid && !v.has(n)) { v.add(n); q.push(n); } }); }
       });
-
       const b = document.getElementById('hqPenaltyBanner');
       if (isHqLost(playerFaction)) {
-        const initName = townsData[initialCapitals[playerFaction]]?.fullName || '初始指揮所';
-        document.getElementById('hqPenaltyText').textContent = `🚨 【初始指揮所失守懲罰】「${initName}」已被敵軍佔領！全軍攻防 -25%，直到奪回原址！`;
+        document.getElementById('hqPenaltyText').textContent = `🚨 【初始指揮所失守懲罰】「${townsData[initialCapitals[playerFaction]]?.fullName || '原址'}」已失守！全軍攻防 -25%，直到奪回！`;
         b.classList.remove('hidden');
-      } else { b.classList.add('hidden'); }
+      } else b.classList.add('hidden');
     }
 
     function refreshAllVisuals() {
@@ -542,29 +491,42 @@
       markersGroup.selectAll('*').remove();
       Object.entries(capitals).forEach(([fid, idx]) => {
         const t = townsData[idx]; if (!t || t.owner !== fid) return;
-        const g = markersGroup.append('g').attr('transform', `translate(${t.centroid[0]}, ${t.centroid[1]})`);
-        g.append('rect').attr('x', -3.5).attr('y', -3.5).attr('width', 7).attr('height', 7).attr('rx', 1).attr('fill', FACTIONS[fid].color).attr('stroke', '#000').attr('stroke-width', 0.5);
-        g.append('text').attr('y', 1.8).attr('text-anchor', 'middle').attr('font-size', '4.8px').attr('font-weight', '900').attr('fill', fid === 'hq' || fid === 'f6' ? '#000' : '#fff').text(FACTIONS[fid].flag);
-      });
-      townsData.filter(t => t.terrain.isHub).forEach(t => {
-        markersGroup.append('text').attr('x', t.centroid[0]).attr('y', t.centroid[1] + 5).attr('text-anchor', 'middle').attr('font-size', '4px').text('⚓');
+        markersGroup.append('circle').attr('cx', t.centroid[0]).attr('cy', t.centroid[1]).attr('r', 2.2)
+          .attr('fill', '#fde047').attr('stroke', FACTIONS[fid].color).attr('stroke-width', 0.8);
       });
     }
 
-    function handleTownClick(evt, d) {
-      const now = Date.now();
-      if (now - lastClickTime < CLICK_COOLDOWN_MS) return;
-      lastClickTime = now;
+    function openTargetListModal() {
+      const box = document.getElementById('targetListBody');
+      const targets = townsData.filter(t => canAttackTown(t, playerFaction) || t.terrain.isHub || Object.values(capitals).includes(t.idx));
+      targets.sort((a, b) => (b.terrain.isHub ? 1 : 0) - (a.terrain.isHub ? 1 : 0) || a.hp - b.hp);
+      if (targets.length === 0) box.innerHTML = `<p class="text-gray-400 text-center py-4">目前沒有可攻擊的前線目標。</p>`;
+      else box.innerHTML = targets.slice(0, 60).map(t => {
+        const f = FACTIONS[t.owner], canAtk = canAttackTown(t, playerFaction);
+        return `<div class="flex items-center justify-between bg-[#121814] border border-[#2f3d33] rounded-lg px-2.5 py-1.5"><div><div class="font-bold text-white flex items-center gap-1"><span class="w-2 h-2 rounded-full" style="background:${f.color}"></span>${t.terrain.isHub ? '⚓ ' : ''}${t.fullName}</div><div class="text-[10px] text-gray-400 font-mono-tech">HP: ${t.hp.toLocaleString()} / ${t.maxHp.toLocaleString()}</div></div><button onclick="executeActionOnTown('${t.id}')" class="px-2.5 py-1 rounded text-[11px] font-bold ${t.owner === playerFaction ? 'bg-emerald-700 text-white' : (canAtk ? 'bg-red-600 text-white' : 'bg-gray-700 text-gray-300')}">${t.owner === playerFaction ? '補血' : (canAtk ? '攻擊' : '非前線')}</button></div>`;
+      }).join('');
+      document.getElementById('targetListModal').classList.remove('hidden');
+    }
+    function executeActionOnTown(id) {
+      const t = townsData.find(x => x.id === id); if (!t) return;
+      handleTownClick({ clientX: window.innerWidth / 2, clientY: window.innerHeight / 2 }, t);
+      openTargetListModal();
+    }
 
+    function handleTownClick(evt, d) {
+      if (gameEndedThisWeek) {
+        spawnFloatingText(evt.clientX, evt.clientY, '戰役已結束，等待週日重置！', '#facc15');
+        return;
+      }
+      const now = Date.now(); if (now - lastClickTime < CLICK_COOLDOWN_MS) return; lastClickTime = now;
       const penaltyMult = isHqLost(playerFaction) ? 0.75 : 1.0;
-      const basePower = Math.round(50 * multiplier * (d.terrain.atkMult || 1) * penaltyMult); // 單次點擊 50
+      const basePower = Math.round(50 * multiplier * (d.terrain.atkMult || 1) * penaltyMult);
 
       if (d.owner === playerFaction) {
         if (!d.supplied) { spawnFloatingText(evt.clientX, evt.clientY, '斷補中無法補血！', '#facc15'); return; }
         const heal = Math.round(basePower * (playerFaction === 'reserve' ? 2.0 : 1.0));
         d.hp = Math.min(d.maxHp, d.hp + heal);
-        townClicks[d.id] = (townClicks[d.id] || 0) + 1;
-        pendingClicks[d.id] = true;
+        townClicks[d.id] = (townClicks[d.id] || 0) + 1; pendingClicks[d.id] = true;
         spawnFloatingText(evt.clientX, evt.clientY, `+${heal} 守備`, '#4ade80');
       } else {
         if (!canAttackTown(d, playerFaction)) {
@@ -577,42 +539,22 @@
           }
           spawnFloatingText(evt.clientX, evt.clientY, '非前線且無航線！', '#fbbf24'); return;
         }
-        // 限制單一鄉鎮本批次傷害上限
         const usedDmg = pendingDmgCap[d.id] || 0;
-        if (usedDmg >= MAX_DMG_PER_BATCH) {
-          spawnFloatingText(evt.clientX, evt.clientY, '已達單區傷害上限！', '#fbbf24');
-          addEnergy(2); return;
-        }
+        if (usedDmg >= MAX_DMG_PER_BATCH) { spawnFloatingText(evt.clientX, evt.clientY, '已達單區傷害上限！', '#fbbf24'); addEnergy(2); return; }
         const rawDmg = Math.max(10, Math.round(basePower * d.terrain.dmgTakenMult * (d.supplied ? 1.0 : 1.5)));
         const realDmg = Math.min(rawDmg, MAX_DMG_PER_BATCH - usedDmg);
         pendingDmgCap[d.id] = usedDmg + realDmg;
-
-        d.hp -= realDmg;
-        townClicks[d.id] = (townClicks[d.id] || 0) + 1;
-        pendingClicks[d.id] = true;
+        d.hp -= realDmg; townClicks[d.id] = (townClicks[d.id] || 0) + 1; pendingClicks[d.id] = true;
         spawnFloatingText(evt.clientX, evt.clientY, `-${realDmg}`, multiplier > 1 ? '#fde047' : '#f87171');
-
         if (d.hp <= 0) {
-          const oldOwner = d.owner;
-          d.owner = playerFaction;
-          d.hp = Math.round(d.maxHp * 0.6); // 無休戰盾，佔領後直接回復60%血量
-          if (initialCapitals[oldOwner] === d.idx) {
-            postCloudChat('system', `💥 【${FACTIONS[playerFaction].name}】攻陷【${FACTIONS[oldOwner].name}】初始指揮所「${d.fullName}」！`, '戰報');
-          } else if (initialCapitals[playerFaction] === d.idx) {
-            postCloudChat('system', `🎉 【${FACTIONS[playerFaction].name}】奪回初始指揮所「${d.fullName}」，解除懲罰！`, '戰報');
-          } else {
-            postCloudChat('system', `捷報！【${FACTIONS[playerFaction].name}】奪取「${d.fullName}」！`, '戰報');
-          }
+          const oldOwner = d.owner; d.owner = playerFaction; d.hp = Math.round(d.maxHp * 0.6);
+          if (initialCapitals[oldOwner] === d.idx) postCloudChat('system', `💥 【${FACTIONS[playerFaction].name}】攻陷【${FACTIONS[oldOwner].name}】初始指揮所「${d.fullName}」！`, '戰報');
+          else if (initialCapitals[playerFaction] === d.idx) postCloudChat('system', `🎉 【${FACTIONS[playerFaction].name}】奪回初始指揮所「${d.fullName}」，解除懲罰！`, '戰報');
+          else postCloudChat('system', `捷報！【${FACTIONS[playerFaction].name}】奪取「${d.fullName}」！`, '戰報');
         }
       }
-
       pendingUpdates[d.id] = { o: d.owner, h: d.hp };
-      addEnergy(d.terrain.energyGain);
-      recomputeSupplyAndCapitals();
-      checkFullMapVictory();
-      refreshAllVisuals();
-      showTooltip(d);
-      updateStats();
+      addEnergy(d.terrain.energyGain); recomputeSupplyAndCapitals(); checkFullMapVictory(); refreshAllVisuals(); showTooltip(d); updateStats();
     }
 
     function addEnergy(v) {
@@ -623,19 +565,13 @@
       document.getElementById('btnAirForce').disabled = energy < 60;
       document.getElementById('btnLogistics').disabled = energy < 50;
     }
-
     function useSupport(type) {
+      if (gameEndedThisWeek) return;
       if (type === 'cmd' && energy >= 40) { energy -= 40; multiplier = 2; clearTimeout(buffTimeout); const b = document.getElementById('buffBanner'); document.getElementById('buffBannerText').textContent = '🎖️ 聯戰命令：10 秒內傷害與補血 2x！'; b.classList.remove('hidden'); buffTimeout = setTimeout(() => { multiplier = 1; b.classList.add('hidden'); }, 10000); }
-      else if (type === 'air' && energy >= 60) {
-        energy -= 60; townsData.filter(t => t.owner !== playerFaction).sort(()=>0.5-Math.random()).slice(0,20).forEach(t => { t.hp = Math.max(500, t.hp - 500); pendingUpdates[t.id] = { o: t.owner, h: t.hp }; });
-        postCloudChat('system', `【${FACTIONS[playerFaction].name}】呼叫空軍支援炸射 20 個目標 (-500 HP)！`, '戰報'); refreshAllVisuals();
-      } else if (type === 'log' && energy >= 50) {
-        energy -= 50; townsData.forEach(t => { if (t.owner === playerFaction && t.supplied) { t.hp = Math.min(t.maxHp, t.hp + 600); pendingUpdates[t.id] = { o: t.owner, h: t.hp }; } });
-        postCloudChat('system', `【${FACTIONS[playerFaction].name}】發動後勤補給 (+600 HP)！`, '戰報'); refreshAllVisuals();
-      }
+      else if (type === 'air' && energy >= 60) { energy -= 60; townsData.filter(t => t.owner !== playerFaction).sort(()=>0.5-Math.random()).slice(0,20).forEach(t => { t.hp = Math.max(500, t.hp - 500); pendingUpdates[t.id] = { o: t.owner, h: t.hp }; }); postCloudChat('system', `【${FACTIONS[playerFaction].name}】呼叫空軍支援炸射 20 個目標 (-500 HP)！`, '戰報'); refreshAllVisuals(); }
+      else if (type === 'log' && energy >= 50) { energy -= 50; townsData.forEach(t => { if (t.owner === playerFaction && t.supplied) { t.hp = Math.min(t.maxHp, t.hp + 600); pendingUpdates[t.id] = { o: t.owner, h: t.hp }; } }); postCloudChat('system', `【${FACTIONS[playerFaction].name}】發動後勤補給 (+600 HP)！`, '戰報'); refreshAllVisuals(); }
       addEnergy(0);
     }
-
     function showTooltip(d) {
       const f = FACTIONS[d.owner], isMine = d.owner === playerFaction, isFront = !isMine && canAttackTown(d, playerFaction);
       document.getElementById('ttName').textContent = d.fullName;
@@ -652,39 +588,28 @@
     function hideTooltip() { document.getElementById('townTooltip').classList.add('hidden'); }
     function updateStats() {
       const c = {}; Object.keys(FACTIONS).forEach(k => c[k] = 0); townsData.forEach(t => c[t.owner]++);
-      document.getElementById('territoryStats').innerHTML = Object.values(FACTIONS).map(f => `<div class="flex items-center gap-1 bg-[#121814] border border-[#2f3d33] px-1.5 py-0.5 rounded"><span class="w-2 h-2 rounded-full" style="background-color:${f.color}"></span><span>${f.flag}:${c[f.id]}</span></div>`).join('');
+      document.getElementById('territoryStats').innerHTML = Object.values(FACTIONS).map(f => `<div class="flex items-center gap-1 bg-[#121814] border border-[#2f3d33] px-1.5 py-0.5 rounded ${c[f.id]===0?'opacity-40':''}"><span class="w-2 h-2 rounded-full" style="background-color:${f.color}"></span><span>${f.flag}:${c[f.id]}</span></div>`).join('');
     }
     function spawnFloatingText(x, y, text, color) {
       const el = document.createElement('div'); el.className = 'floating-text text-xs sm:text-sm'; el.style.left = `${x}px`; el.style.top = `${y}px`; el.style.color = color; el.textContent = text; document.body.appendChild(el); setTimeout(() => el.remove(), 780);
     }
     function setTerrainFilter(type) { currentFilter = type; document.querySelectorAll('.filter-btn').forEach(b => { const a = b.dataset.filter === type; b.classList.toggle('bg-amber-500', a); b.classList.toggle('text-black', a); b.classList.toggle('font-bold', a); b.classList.toggle('bg-[#253028]', !a); }); refreshAllVisuals(); }
     function resetZoom() { if (svgSelection && zoomBehavior) svgSelection.transition().duration(450).call(zoomBehavior.transform, d3.zoomIdentity); }
-
     function renderFactionModal() {
       document.getElementById('factionOptionsGrid').innerHTML = Object.values(FACTIONS).map(f => `<button onclick="selectFaction('${f.id}')" class="flex items-center gap-3 p-3 rounded-xl bg-[#121814] border border-[#3a4a3f] hover:border-amber-400 transition text-left"><div class="w-7 h-7 rounded flex items-center justify-center font-black text-sm shrink-0" style="background-color:${f.color}; color:${f.id==='hq'||f.id==='f6'?'#000':'#fff'};">${f.flag}</div><div><div class="font-bold text-sm text-white">${f.name}</div><div class="text-xs text-gray-400">${f.desc}</div></div></button>`).join('');
     }
     function openFactionModal() { document.getElementById('factionModal').classList.remove('hidden'); }
     function selectFaction(id) { playerFaction = id; localStorage.setItem('tw_mp_faction', id); document.getElementById('factionModal').classList.add('hidden'); updateFactionUI(); recomputeSupplyAndCapitals(); refreshAllVisuals(); }
-    function updateFactionUI() {
-      document.getElementById('currentFactionName').textContent = FACTIONS[playerFaction].name;
-      document.getElementById('currentFactionDot').style.backgroundColor = FACTIONS[playerFaction].color;
-    }
-
+    function updateFactionUI() { document.getElementById('currentFactionName').textContent = FACTIONS[playerFaction].name; document.getElementById('currentFactionDot').style.backgroundColor = FACTIONS[playerFaction].color; }
     const SENSITIVE_PATTERNS = [/\d+\s*(旅|營|連|排|班)/, /(指揮部地址|營區門牌|大門地址)/, /\d+\s*(號|巷|弄)/, /(經緯度|座標)\s*[:：]?\s*\d+/];
-    function handleChatSubmit(e) {
-      e.preventDefault(); const input = document.getElementById('chatInput'); const msg = input.value.trim(); if (!msg) return;
-      if (SENSITIVE_PATTERNS.some(r => r.test(msg))) addChatMessage('warning', '⚠️ 偵測到敏感字眼，保防官已攔截！');
-      else postCloudChat('ally', msg, FACTIONS[playerFaction].name);
-      input.value = '';
-    }
+    function handleChatSubmit(e) { e.preventDefault(); const i = document.getElementById('chatInput'), m = i.value.trim(); if (!m) return; if (SENSITIVE_PATTERNS.some(r => r.test(m))) addChatMessage('warning', '⚠️ 偵測到敏感字眼，保防官已攔截！'); else postCloudChat('ally', m, FACTIONS[playerFaction].name); i.value = ''; }
     function addChatMessage(type, text, sender = '') {
-      const box = document.getElementById('chatMessages'); const div = document.createElement('div');
+      const box = document.getElementById('chatMessages'), div = document.createElement('div');
       if (type === 'system') { div.className = 'bg-amber-950/50 border border-amber-700/40 text-amber-200 px-2.5 py-1.5 rounded-lg'; div.textContent = `[系統] ${text}`; }
       else if (type === 'warning') { div.className = 'bg-red-950/70 border border-red-500/60 text-red-200 px-2.5 py-1.5 rounded-lg font-bold'; div.textContent = text; }
       else { div.className = 'bg-[#121814] border border-[#2c3a30] text-gray-200 px-2.5 py-1.5 rounded-lg'; div.textContent = `[${sender}] ${text}`; }
       box.appendChild(div); box.scrollTop = box.scrollHeight;
     }
-
     window.addEventListener('DOMContentLoaded', init);
   </script>
 </body>
