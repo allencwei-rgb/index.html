@@ -1,429 +1,776 @@
-/**
- * Taiwan-fight v5.7 — 9 大單位平衡與戰鬥核心規則
- * 適用於前端狀態計算與 Firebase Realtime Database 寫入前驗證
- */
-
-// 1. 基礎常數設定
-export const V57_CONFIG = {
-  DAMAGE_CAP_WINDOW_MS: 1500, // 1.5 秒傷害上限視窗
-  DAMAGE_CAP_MAX: 1500,       // 單區每視窗最大傷害
-  DEFAULT_BASE_ATK: 50,
-  DEFAULT_CAPTURE_HP_RATIO: 0.60,
-  DEFAULT_HEAL_RATE: 50,
-  SIX_METROS: ['臺北市', '新北市', '桃園市', '臺中市', '臺南市', '高雄市'],
-  FOURTH_ZONE_UNLOCK_METROS: ['臺北市', '新北市', '桃園市', '臺中市'],
-  FIFTH_ZONE_CORE_COUNTIES: ['苗栗縣', '臺中市', '彰化縣', '南投縣', '雲林縣'],
-  SECOND_ZONE_MOUNTAIN_MULT: 0.60, // 山地減傷 40%
-  ISLAND_FACTIONS: ['offshore', 'zone1'], // 金馬、澎湖
-};
-
-// 2. 9 大單位設定表
-export const FACTIONS_V57 = {
-  zone1: {
-    id: 'zone1',
-    name: '第一作戰區（澎湖）',
-    color: '#06b6d4',
-    baseAtk: 85,
-    captureHpRatio: 0.85,        // 佔領後直接以 85% 血量落地
-    canLandAnyCoast: true,       // 可直接登陸本島任意沿岸
-    requirePortToBeAttacked: true, // 本島必須有港口才能反打
-    noSupplyCut: false,
-    airstrikeImmune: 'none',
-    energyGainMult: 1.0,
-    baseHealMult: 1.0,
-  },
-  zone2: {
-    id: 'zone2',
-    name: '第二作戰區（花東）',
-    color: '#22c55e',
-    baseAtk: 50,
-    captureHpRatio: 0.60,
-    allTerritoryMountainDefense: true, // 所有領土(含新佔領)皆享山地減傷 40%，不與原生山地疊加
-    canLandAnyCoast: false,
-    requirePortToBeAttacked: false,
-    noSupplyCut: false,
-    airstrikeImmune: 'none',
-    energyGainMult: 1.0,
-    baseHealMult: 1.0,
-  },
-  zone3: {
-    id: 'zone3',
-    name: '第三作戰區（北基桃竹宜）',
-    color: '#3b82f6',
-    baseAtk: 50,
-    captureHpRatio: 0.60,
-    canLandAnyCoast: false,
-    requirePortToBeAttacked: false,
-    noSupplyCut: false,
-    airstrikeImmune: 'none',
-    energyGainMult: 1.0,
-    baseHealMult: 1.0,
-  },
-  zone4: {
-    id: 'zone4',
-    name: '第四作戰區（嘉南高屏）',
-    color: '#f97316',
-    baseAtk: 50,
-    captureHpRatio: 0.60,
-    initialDmgTakenMult: 1.20,   // 初始受擊易傷 +20%
-    canUnlockVulnerability: true, // 打下其他指揮所或他都六都即解除易傷
-    canLandAnyCoast: false,
-    requirePortToBeAttacked: false,
-    noSupplyCut: false,
-    airstrikeImmune: 'none',
-    energyGainMult: 1.0,
-    baseHealMult: 1.0,
-  },
-  zone5: {
-    id: 'zone5',
-    name: '第五作戰區（苗中彰投雲）',
-    color: '#a855f7',
-    baseAtk: 50,
-    captureHpRatio: 0.60,
-    energyGainMult: 1.50,        // 集氣速度 +50%
-    internalLineBuffCoreOnly: true, // 僅限原始五戰區領土觸發被包圍加成
-    canLandAnyCoast: false,
-    requirePortToBeAttacked: false,
-    noSupplyCut: false,
-    airstrikeImmune: 'none',
-    baseHealMult: 1.0,
-  },
-  offshore: {
-    id: 'offshore',
-    name: '外島防衛部（金馬）',
-    color: '#eab308',
-    baseAtk: 120,                // 基礎攻擊力 120（極速破港）
-    captureHpRatio: 0.60,
-    canLandAnyCoast: true,       // 可直接登陸本島任意沿岸
-    requirePortToBeAttacked: true, // 本島必須有港口才能反打
-    noSupplyCut: false,
-    airstrikeImmune: 'none',
-    energyGainMult: 1.0,
-    baseHealMult: 1.0,
-  },
-  mp: {
-    id: 'mp',
-    name: '憲兵指揮部（臺北市）',
-    color: '#64748b',
-    baseAtk: 50,
-    captureHpRatio: 0.60,
-    garrisonCounty: '臺北市',
-    garrisonMaxHp: 30000,
-    garrisonDmgTakenMult: 0.55,  // 首都衛戍減傷 45%
-    airstrikeImmune: 'garrison', // 位於衛戍區（臺北市）內免疫空襲
-    canLandAnyCoast: false,
-    requirePortToBeAttacked: false,
-    noSupplyCut: false,
-    energyGainMult: 1.0,
-    baseHealMult: 1.0,
-  },
-  reserve: {
-    id: 'reserve',
-    name: '後備指揮部',
-    color: '#84cc16',
-    baseAtk: 50,
-    captureHpRatio: 0.60,
-    noSupplyCut: true,           // 免斷補
-    baseHealMult: 2.0,           // 防守補血 2 倍
-    canCrossSupport: true,       // 可跨區協防
-    canLandAnyCoast: false,
-    requirePortToBeAttacked: false,
-    airstrikeImmune: 'none',
-    energyGainMult: 1.0,
-  },
-  hq: {
-    id: 'hq',
-    name: '高司單位',
-    color: '#ef4444',
-    baseAtk: 200,                // 總威力 200 平均分攤給該縣市所有敵方鄉鎮
-    isCountySpreadAttack: true,
-    ignoreAdjacency: true,       // 無視鄰接全圖投射
-    noSupplyCut: true,           // 免斷補
-    airstrikeImmune: 'all',      // 全領土完全免疫空襲
-    canLandAnyCoast: false,
-    requirePortToBeAttacked: false,
-    energyGainMult: 1.0,
-    baseHealMult: 1.0,
-  },
-};
-
-// ============================================================================
-// 3. 戰術判定輔助函式
-// ============================================================================
-
-/**
- * 檢查某鄉鎮是否為第五作戰區的「原始領土」
- */
-export function isZone5CoreTownship(township) {
-  return V57_CONFIG.FIFTH_ZONE_CORE_COUNTIES.includes(township.county);
-}
-
-/**
- * 計算該鄉鎮周邊有幾個「不同」的敵對陣營相鄰
- */
-export function countAdjacentEnemyFactions(townshipId, worldState, ownerId) {
-  const township = worldState.townships[townshipId];
-  if (!township || !township.neighbors) return 0;
-
-  const enemyFactions = new Set();
-  for (const neighborId of township.neighbors) {
-    const neighbor = worldState.townships[neighborId];
-    if (neighbor && neighbor.owner && neighbor.owner !== ownerId) {
-      enemyFactions.add(neighbor.owner);
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>Taiwan-fight v5.7 戰區爭霸</title>
+  <style>
+    :root {
+      --bg: #0f172a;
+      --panel: #1e293b;
+      --panel-2: #0b1220;
+      --text: #f8fafc;
+      --muted: #94a3b8;
+      --border: #334155;
+      --accent: #38bdf8;
+      --danger: #ef4444;
+      --ok: #22c55e;
+      --warn: #f59e0b;
     }
-  }
-  return enemyFactions.size;
-}
-
-/**
- * 判定第五作戰區是否在該鄉鎮觸發「背腹受敵（內線死守）」加成
- * 條件：屬於第五作戰區 + 屬於原始五縣市 + 與 2 個(含)以上敵對單位相鄰
- */
-export function isZone5InternalLineActive(township, worldState) {
-  if (township.owner !== 'zone5') return false;
-  if (!isZone5CoreTownship(township)) return false;
-  return countAdjacentEnemyFactions(township.id, worldState, 'zone5') >= 2;
-}
-
-/**
- * 判定第四作戰區是否已解除「受擊易傷 +20%」debuff
- * 條件：佔領任一其他陣營的指揮所，或佔領其他四都（北、新北、桃、中）任一鄉鎮
- */
-export function hasZone4UnlockedDebuff(worldState) {
-  if (worldState.meta?.zone4DebuffUnlocked) return true;
-
-  for (const t of Object.values(worldState.townships)) {
-    if (t.owner !== 'zone4') continue;
-    // 佔領其他陣營的指揮所
-    if (t.isHQ && t.originalOwner && t.originalOwner !== 'zone4') {
-      return true;
+    * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+    body {
+      margin: 0;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans TC", sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      padding: 12px;
+      line-height: 1.45;
     }
-    // 佔領其他四都（臺北市、新北市、桃園市、臺中市）
-    if (V57_CONFIG.FOURTH_ZONE_UNLOCK_METROS.includes(t.county)) {
-      return true;
+    .app {
+      max-width: 960px;
+      margin: 0 auto;
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
     }
-  }
-  return false;
-}
-
-/**
- * 判定某陣營是否免疫空襲
- */
-export function isImmuneToAirstrike(township) {
-  const faction = FACTIONS_V57[township.owner];
-  if (!faction) return false;
-  if (faction.airstrikeImmune === 'all') return true;
-  if (faction.airstrikeImmune === 'garrison' && township.county === faction.garrisonCounty) {
-    return true;
-  }
-  return false;
-}
-
-/**
- * 判定攻擊方是否可以合法攻擊目標鄉鎮
- */
-export function canAttackTownship(attackerId, targetTownship, worldState) {
-  const attacker = FACTIONS_V57[attackerId];
-  const defender = FACTIONS_V57[targetTownship.owner];
-  if (!attacker || !defender || attackerId === targetTownship.owner) return false;
-
-  // 高司單位無視鄰接，全圖投射
-  if (attacker.ignoreAdjacency) return true;
-
-  // 檢查是否攻擊外島（金馬）或澎湖：攻擊方必須擁有至少一個港口/樞紐大港
-  if (defender.requirePortToBeAttacked && targetTownship.isIsland) {
-    const attackerHasPort = Object.values(worldState.townships).some(
-      (t) => t.owner === attackerId && (t.isPort || t.isMajorPort)
-    );
-    if (!attackerHasPort) return false;
-  }
-
-  // 外島與澎湖特權：可直接登陸本島任意沿海鄉鎮
-  if (attacker.canLandAnyCoast && targetTownship.isCoast && !targetTownship.isIsland) {
-    return true;
-  }
-
-  // 一般陸地鄰接或港口航線判定
-  return (targetTownship.neighbors || []).some(
-    (nid) => worldState.townships[nid]?.owner === attackerId
-  );
-}
-
-// ============================================================================
-// 4. 傷害、減傷、補血與佔領結算
-// ============================================================================
-
-/**
- * 計算防禦方最終受擊倍率 (dmgTakenMult)
- */
-export function getDamageTakenMultiplier(targetTownship, worldState) {
-  const defender = FACTIONS_V57[targetTownship.owner];
-  let mult = targetTownship.isMountain ? V57_CONFIG.SECOND_ZONE_MOUNTAIN_MULT : 1.0;
-
-  if (!defender) return mult;
-
-  // 第二作戰區（花東）：所有領土皆享山地防禦加成 (0.6)，不與原生山地疊加
-  if (defender.allTerritoryMountainDefense) {
-    mult = Math.min(mult, V57_CONFIG.SECOND_ZONE_MOUNTAIN_MULT);
-  }
-
-  // 憲兵指揮部（衛戍區內減傷 45%）
-  if (defender.id === 'mp' && targetTownship.county === defender.garrisonCounty) {
-    mult = Math.min(mult, defender.garrisonDmgTakenMult);
-  }
-
-  // 第四作戰區（未解除前易傷 +20%）
-  if (defender.id === 'zone4' && !hasZone4UnlockedDebuff(worldState)) {
-    mult *= defender.initialDmgTakenMult;
-  }
-
-  // 第五作戰區（原始領土被 2 個以上敵對單位包圍時減傷 +20%）
-  if (isZone5InternalLineActive(targetTownship, worldState)) {
-    mult *= 0.80;
-  }
-
-  return mult;
-}
-
-/**
- * 1.5 秒單區 1,500 傷害上限過濾器
- */
-export function applyDamageCap(township, rawDamage, now = Date.now()) {
-  if (!township.dmgWindowStart || now - township.dmgWindowStart > V57_CONFIG.DAMAGE_CAP_WINDOW_MS) {
-    township.dmgWindowStart = now;
-    township.dmgWindowAccum = 0;
-  }
-
-  const remainingCap = Math.max(0, V57_CONFIG.DAMAGE_CAP_MAX - township.dmgWindowAccum);
-  const finalDamage = Math.min(rawDamage, remainingCap);
-  township.dmgWindowAccum += finalDamage;
-  return finalDamage;
-}
-
-/**
- * 執行一次玩家攻擊點擊（支援一般單點與高司全縣市 200 平均分攤）
- * @returns {Array<{townshipId: string, damageDealt: number, captured: boolean}>}
- */
-export function executeAttack({
-  attackerId,
-  targetTownshipId,
-  worldState,
-  isJointCommandActive = false, // 是否開啟聯戰命令 (2x)
-  isSupplied = true,            // 目標是否處於補給狀態（斷補易傷 +50%）
-  sourceTownshipId = null,      // 若為五戰區從原始領土發動反擊，用於判定攻擊 +25%
-}) {
-  const attacker = FACTIONS_V57[attackerId];
-  const target = worldState.townships[targetTownshipId];
-  if (!attacker || !target) return [];
-
-  if (!canAttackTownship(attackerId, target, worldState)) return [];
-
-  const results = [];
-  const jointMult = isJointCommandActive ? 2.0 : 1.0;
-
-  // --- 分支 A：高司單位全縣市平均分攤 (總威力 200，不設單區上限) ---
-  if (attacker.isCountySpreadAttack) {
-    const enemyTownshipsInCounty = Object.values(worldState.townships).filter(
-      (t) => t.county === target.county && t.owner !== attackerId
-    );
-    if (enemyTownshipsInCounty.length === 0) return [];
-
-    const totalPower = attacker.baseAtk * jointMult; // 基礎 200
-    const avgDmg = totalPower / enemyTownshipsInCounty.length;
-
-    for (const t of enemyTownshipsInCounty) {
-      const defMult = getDamageTakenMultiplier(t, worldState);
-      const supplyMult = !isSupplied && !FACTIONS_V57[t.owner]?.noSupplyCut ? 1.5 : 1.0;
-      const cappedDmg = applyDamageCap(t, Math.round(avgDmg * defMult * supplyMult));
-      const captured = applyHpAndCheckCapture(t, attackerId, cappedDmg, worldState);
-      results.push({ townshipId: t.id, damageDealt: cappedDmg, captured });
+    header {
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 12px 14px;
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      align-items: center;
+      gap: 8px;
     }
-    return results;
-  }
-
-  // --- 分支 B：一般單位單點攻擊 ---
-  let atkPower = attacker.baseAtk * jointMult;
-
-  // 第五作戰區：若由原始五戰區領土反擊且該處被包圍，攻擊 +25%
-  if (attackerId === 'zone5' && sourceTownshipId) {
-    const sourceTown = worldState.townships[sourceTownshipId];
-    if (sourceTown && isZone5InternalLineActive(sourceTown, worldState)) {
-      atkPower *= 1.25;
+    header h1 {
+      margin: 0;
+      font-size: 18px;
+      letter-spacing: 0.5px;
     }
-  }
-
-  const defMult = getDamageTakenMultiplier(target, worldState);
-  const supplyMult = !isSupplied && !FACTIONS_V57[target.owner]?.noSupplyCut ? 1.5 : 1.0;
-  const cappedDmg = applyDamageCap(target, Math.round(atkPower * defMult * supplyMult));
-  const captured = applyHpAndCheckCapture(target, attackerId, cappedDmg, worldState);
-
-  results.push({ townshipId: target.id, damageDealt: cappedDmg, captured });
-  return results;
-}
-
-/**
- * 扣除血量並處理佔領與解鎖事件
- */
-function applyHpAndCheckCapture(township, attackerId, damage, worldState) {
-  township.hp = Math.max(0, township.hp - damage);
-  if (township.hp > 0) return false;
-
-  const attacker = FACTIONS_V57[attackerId];
-  township.owner = attackerId;
-
-  // 憲兵在臺北市衛戍區內維持 30,000 HP 上限
-  if (attackerId === 'mp' && township.county === '臺北市') {
-    township.maxHp = attacker.garrisonMaxHp;
-  }
-
-  // 澎湖（第一作戰區）打下土地直接以 85% 血量落地，其他為 60%
-  township.hp = Math.round(township.maxHp * (attacker.captureHpRatio || V57_CONFIG.DEFAULT_CAPTURE_HP_RATIO));
-
-  // 第四作戰區解鎖判定
-  if (attackerId === 'zone4' && !worldState.meta?.zone4DebuffUnlocked) {
-    if (hasZone4UnlockedDebuff(worldState)) {
-      if (!worldState.meta) worldState.meta = {};
-      worldState.meta.zone4DebuffUnlocked = true;
+    .badge {
+      display: inline-block;
+      font-size: 12px;
+      padding: 2px 8px;
+      border-radius: 999px;
+      background: rgba(56, 189, 248, 0.15);
+      color: var(--accent);
+      border: 1px solid rgba(56, 189, 248, 0.35);
     }
-  }
+    .panel {
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 12px;
+    }
+    .panel-title {
+      font-size: 13px;
+      font-weight: 700;
+      color: var(--muted);
+      margin-bottom: 8px;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+    }
+    .factions {
+      display: grid;
+      grid-template-columns: repeat(auto-fill, minmax(145px, 1fr));
+      gap: 8px;
+    }
+    .faction-btn {
+      background: var(--panel-2);
+      color: var(--text);
+      border: 2px solid var(--border);
+      border-radius: 10px;
+      padding: 8px 10px;
+      text-align: left;
+      cursor: pointer;
+      font-size: 13px;
+      transition: transform 0.08s ease, border-color 0.15s ease;
+    }
+    .faction-btn:active { transform: scale(0.97); }
+    .faction-btn.active { border-color: #fff; background: #162238; }
+    .dot {
+      display: inline-block;
+      width: 10px;
+      height: 10px;
+      border-radius: 50%;
+      margin-right: 6px;
+      vertical-align: middle;
+    }
+    .stats-row {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      margin-top: 8px;
+      font-size: 12px;
+      color: var(--muted);
+    }
+    .pill {
+      background: var(--panel-2);
+      border: 1px solid var(--border);
+      padding: 4px 8px;
+      border-radius: 8px;
+    }
+    .skills {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      align-items: center;
+    }
+    .btn {
+      background: #2563eb;
+      color: #fff;
+      border: none;
+      border-radius: 8px;
+      padding: 8px 12px;
+      font-size: 13px;
+      font-weight: 600;
+      cursor: pointer;
+    }
+    .btn:disabled { opacity: 0.45; cursor: not-allowed; }
+    .btn.warn { background: #d97706; }
+    .btn.danger { background: #dc2626; }
+    .btn.secondary { background: #334155; }
+    .energy-wrap {
+      flex: 1;
+      min-width: 160px;
+    }
+    .bar-bg {
+      height: 10px;
+      background: #0b1220;
+      border-radius: 999px;
+      overflow: hidden;
+      border: 1px solid var(--border);
+    }
+    .bar-fill {
+      height: 100%;
+      width: 0%;
+      background: linear-gradient(90deg, #38bdf8, #818cf8);
+      transition: width 0.15s ease;
+    }
+    .grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
+      gap: 8px;
+    }
+    .tile {
+      background: var(--panel-2);
+      border: 2px solid var(--border);
+      border-radius: 10px;
+      padding: 9px;
+      cursor: pointer;
+      position: relative;
+      user-select: none;
+      transition: transform 0.06s ease;
+    }
+    .tile:active { transform: scale(0.97); }
+    .tile-head {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      font-size: 13px;
+      font-weight: 700;
+      margin-bottom: 4px;
+    }
+    .tile-meta {
+      font-size: 11px;
+      color: var(--muted);
+      margin-bottom: 6px;
+      min-height: 15px;
+    }
+    .hp-bg {
+      height: 8px;
+      background: #1e293b;
+      border-radius: 999px;
+      overflow: hidden;
+      margin-bottom: 4px;
+    }
+    .hp-fill {
+      height: 100%;
+      transition: width 0.1s linear;
+    }
+    .hp-text {
+      font-size: 11px;
+      display: flex;
+      justify-content: space-between;
+      color: #cbd5e1;
+    }
+    .log {
+      background: #0b1220;
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 10px;
+      height: 150px;
+      overflow-y: auto;
+      font-size: 12px;
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      color: #cbd5e1;
+    }
+    .log div { margin-bottom: 4px; }
+    .rule-note {
+      font-size: 12px;
+      color: #cbd5e1;
+      background: rgba(15, 23, 42, 0.7);
+      border: 1px dashed var(--border);
+      border-radius: 8px;
+      padding: 8px 10px;
+      margin-top: 8px;
+    }
+    .tag {
+      font-size: 10px;
+      padding: 1px 5px;
+      border-radius: 4px;
+      background: #334155;
+      color: #e2e8f0;
+      margin-left: 3px;
+    }
+  </style>
+</head>
+<body>
+  <div class="app">
+    <header>
+      <div>
+        <h1>Taiwan-fight <span class="badge">v5.7 定案版</span></h1>
+        <div style="font-size:12px;color:var(--muted);margin-top:2px;">
+          單區 1.5 秒傷害上限 1,500｜點敵方據點攻擊、點己方據點補血
+        </div>
+      </div>
+      <div style="display:flex;gap:8px;">
+        <button class="btn secondary" id="resetBtn">重置戰局</button>
+      </div>
+    </header>
 
-  return true;
-}
+    <section class="panel">
+      <div class="panel-title">
+        <span>1. 選擇操作陣營（9 大單位）</span>
+        <span id="zone4Status" style="color:var(--warn);"></span>
+      </div>
+      <div class="factions" id="factionList"></div>
+      <div class="rule-note" id="factionDesc"></div>
+    </section>
 
-/**
- * 執行一次防守補血
- */
-export function executeHeal(townshipId, worldState) {
-  const township = worldState.townships[townshipId];
-  if (!township || township.hp >= township.maxHp) return 0;
+    <section class="panel">
+      <div class="panel-title">
+        <span>2. 戰術技能與集氣</span>
+        <span id="jointStatus" style="color:var(--accent);"></span>
+      </div>
+      <div class="skills">
+        <div class="energy-wrap">
+          <div style="display:flex;justify-content:space-between;font-size:12px;margin-bottom:4px;">
+            <span>集氣能量</span>
+            <span id="energyText">0 / 100</span>
+          </div>
+          <div class="bar-bg"><div class="bar-fill" id="energyBar"></div></div>
+        </div>
+        <button class="btn warn" id="jointBtn" disabled>聯戰命令 2x (耗 50)</button>
+        <button class="btn danger" id="airstrikeBtn" disabled>空軍炸射 Mode (耗 40)</button>
+      </div>
+    </section>
 
-  const owner = FACTIONS_V57[township.owner];
-  let healAmount = V57_CONFIG.DEFAULT_HEAL_RATE * (owner?.baseHealMult || 1.0);
+    <section class="panel">
+      <div class="panel-title">
+        <span>3. 戰場據點（點擊進行攻擊 / 補血 / 空襲）</span>
+        <span id="modeHint" style="color:var(--ok);">模式：一般攻防</span>
+      </div>
+      <div class="grid" id="mapGrid"></div>
+    </section>
 
-  // 第五作戰區：原始領土被 2 個以上敵對單位包圍時，補血 +25%
-  if (isZone5InternalLineActive(township, worldState)) {
-    healAmount *= 1.25;
-  }
+    <section class="panel">
+      <div class="panel-title"><span>戰報紀錄</span></div>
+      <div class="log" id="battleLog"></div>
+    </section>
+  </div>
 
-  const finalHeal = Math.round(healAmount);
-  township.hp = Math.min(township.maxHp, township.hp + finalHeal);
-  return finalHeal;
-}
+  <script>
+    // =========================================================================
+    // Taiwan-fight v5.7 — 核心設定與 9 大單位規則
+    // =========================================================================
+    const V57_CONFIG = {
+      DAMAGE_CAP_WINDOW_MS: 1500,
+      DAMAGE_CAP_MAX: 1500,
+      DEFAULT_BASE_ATK: 50,
+      DEFAULT_CAPTURE_HP_RATIO: 0.60,
+      DEFAULT_HEAL_RATE: 180,
+      FOURTH_ZONE_UNLOCK_METROS: ['臺北市', '新北市', '桃園市', '臺中市'],
+      FIFTH_ZONE_CORE_COUNTIES: ['苗栗縣', '臺中市', '彰化縣', '南投縣', '雲林縣'],
+      SECOND_ZONE_MOUNTAIN_MULT: 0.60,
+    };
 
-/**
- * 執行空軍炸射（自動尊重憲兵衛戍區與高司全領土免疫規則）
- */
-export function executeAirstrike(targetTownshipId, rawDamage, worldState) {
-  const target = worldState.townships[targetTownshipId];
-  if (!target) return { blocked: true, reason: 'not_found', damageDealt: 0 };
+    const FACTIONS_V57 = {
+      zone1: {
+        id: 'zone1',
+        name: '第一作戰區（澎湖）',
+        short: '澎湖',
+        color: '#06b6d4',
+        baseAtk: 85,
+        captureHpRatio: 0.85,
+        canLandAnyCoast: true,
+        requirePortToBeAttacked: true,
+        noSupplyCut: false,
+        airstrikeImmune: 'none',
+        energyGainMult: 1.0,
+        baseHealMult: 1.0,
+        desc: '本島有港口才能打澎湖；可直接登陸本島任意沿岸；基礎攻擊 85；佔領土地直接以 85% 血量落地。',
+      },
+      zone2: {
+        id: 'zone2',
+        name: '第二作戰區（花東）',
+        short: '花東',
+        color: '#22c55e',
+        baseAtk: 50,
+        captureHpRatio: 0.60,
+        allTerritoryMountainDefense: true,
+        canLandAnyCoast: false,
+        requirePortToBeAttacked: false,
+        noSupplyCut: false,
+        airstrikeImmune: 'none',
+        energyGainMult: 1.0,
+        baseHealMult: 1.0,
+        desc: '所有領土（含新佔領的平地）皆享山地防禦加成（受擊減傷 40%，不與原生山地疊加）。',
+      },
+      zone3: {
+        id: 'zone3',
+        name: '第三作戰區（北基桃竹宜）',
+        short: '三戰區',
+        color: '#3b82f6',
+        baseAtk: 50,
+        captureHpRatio: 0.60,
+        canLandAnyCoast: false,
+        requirePortToBeAttacked: false,
+        noSupplyCut: false,
+        airstrikeImmune: 'none',
+        energyGainMult: 1.0,
+        baseHealMult: 1.0,
+        desc: '基準值單位（基礎攻擊 50，無額外增減益）。',
+      },
+      zone4: {
+        id: 'zone4',
+        name: '第四作戰區（嘉南高屏）',
+        short: '四戰區',
+        color: '#f97316',
+        baseAtk: 50,
+        captureHpRatio: 0.60,
+        initialDmgTakenMult: 1.20,
+        canLandAnyCoast: false,
+        requirePortToBeAttacked: false,
+        noSupplyCut: false,
+        airstrikeImmune: 'none',
+        energyGainMult: 1.0,
+        baseHealMult: 1.0,
+        desc: '所有領土初始受擊易傷 +20%；但只要打下其他陣營指揮所，或佔領他都六都（北、新北、桃、中）即可解除易傷。',
+      },
+      zone5: {
+        id: 'zone5',
+        name: '第五作戰區（苗中彰投雲）',
+        short: '五戰區',
+        color: '#a855f7',
+        baseAtk: 50,
+        captureHpRatio: 0.60,
+        energyGainMult: 1.50,
+        canLandAnyCoast: false,
+        requirePortToBeAttacked: false,
+        noSupplyCut: false,
+        airstrikeImmune: 'none',
+        baseHealMult: 1.0,
+        desc: '集氣速度 +50%；且僅限「原始五戰區領土（苗中彰投雲）」在同時與 2 個以上敵對單位相鄰時，觸發攻擊 +25%、防禦減傷 +20%、補血 +25%。',
+      },
+      offshore: {
+        id: 'offshore',
+        name: '外島防衛部（金馬）',
+        short: '外島',
+        color: '#eab308',
+        baseAtk: 120,
+        captureHpRatio: 0.60,
+        canLandAnyCoast: true,
+        requirePortToBeAttacked: true,
+        noSupplyCut: false,
+        airstrikeImmune: 'none',
+        energyGainMult: 1.0,
+        baseHealMult: 1.0,
+        desc: '本島有港口才能打金馬；可直接登陸本島任意沿岸；基礎攻擊 120（極速破港），佔領維持 60% HP。',
+      },
+      mp: {
+        id: 'mp',
+        name: '憲兵指揮部（臺北市）',
+        short: '憲兵',
+        color: '#64748b',
+        baseAtk: 50,
+        captureHpRatio: 0.60,
+        garrisonCounty: '臺北市',
+        garrisonMaxHp: 30000,
+        garrisonDmgTakenMult: 0.55,
+        airstrikeImmune: 'garrison',
+        canLandAnyCoast: false,
+        requirePortToBeAttacked: false,
+        noSupplyCut: false,
+        energyGainMult: 1.0,
+        baseHealMult: 1.0,
+        desc: '首都衛戍（臺北市 30,000 HP＋受擊減傷 45%）；位於衛戍區（臺北市）內免疫空襲。',
+      },
+      reserve: {
+        id: 'reserve',
+        name: '後備指揮部',
+        short: '後備',
+        color: '#84cc16',
+        baseAtk: 50,
+        captureHpRatio: 0.60,
+        noSupplyCut: true,
+        baseHealMult: 2.0,
+        canLandAnyCoast: false,
+        requirePortToBeAttacked: false,
+        airstrikeImmune: 'none',
+        energyGainMult: 1.0,
+        desc: '免斷補＋防守補血 2 倍＋可跨區協防。',
+      },
+      hq: {
+        id: 'hq',
+        name: '高司單位',
+        short: '高司',
+        color: '#ef4444',
+        baseAtk: 200,
+        isCountySpreadAttack: true,
+        ignoreAdjacency: true,
+        noSupplyCut: true,
+        airstrikeImmune: 'all',
+        canLandAnyCoast: false,
+        requirePortToBeAttacked: false,
+        energyGainMult: 1.0,
+        baseHealMult: 1.0,
+        desc: '免斷補＋無視鄰接全圖投射＋總威力 200 平均分攤給該縣市所有敵方鄉鎮＋全領土完全免疫空襲。',
+      },
+    };
 
-  if (isImmuneToAirstrike(target)) {
-    return { blocked: true, reason: 'airstrike_immune', damageDealt: 0 };
-  }
+    // 代表性戰場據點資料（對應台灣各戰區與跨海航線）
+    function createInitialWorld() {
+      return {
+        meta: { zone4DebuffUnlocked: false },
+        townships: {
+          kinmen: { id: 'kinmen', name: '金門縣（外島）', county: '金門縣', owner: 'offshore', originalOwner: 'offshore', hp: 10000, maxHp: 10000, isIsland: true, isCoast: true, isPort: true, isHQ: true, neighbors: [] },
+          penghu: { id: 'penghu', name: '澎湖縣（一戰區）', county: '澎湖縣', owner: 'zone1', originalOwner: 'zone1', hp: 10000, maxHp: 10000, isIsland: true, isCoast: true, isPort: true, isHQ: true, neighbors: [] },
+          taipei_mp: { id: 'taipei_mp', name: '臺北市（憲兵衛戍）', county: '臺北市', owner: 'mp', originalOwner: 'mp', hp: 30000, maxHp: 30000, isHQ: true, neighbors: ['new_taipei', 'taipei_hq'] },
+          taipei_hq: { id: 'taipei_hq', name: '臺北市（高司）', county: '臺北市', owner: 'hq', originalOwner: 'hq', hp: 12000, maxHp: 12000, isHQ: true, neighbors: ['taipei_mp', 'new_taipei'] },
+          new_taipei: { id: 'new_taipei', name: '新北市（三戰區）', county: '新北市', owner: 'zone3', originalOwner: 'zone3', hp: 20000, maxHp: 20000, isCoast: true, isMajorPort: true, isHQ: true, neighbors: ['taipei_mp', 'taipei_hq', 'taoyuan', 'yilan'] },
+          taoyuan: { id: 'taoyuan', name: '桃園市（三戰區）', county: '桃園市', owner: 'zone3', originalOwner: 'zone3', hp: 18000, maxHp: 18000, isCoast: true, neighbors: ['new_taipei', 'miaoli'] },
+          yilan: { id: 'yilan', name: '宜蘭縣（三戰區）', county: '宜蘭縣', owner: 'zone3', originalOwner: 'zone3', hp: 12000, maxHp: 12000, isCoast: true, isPort: true, neighbors: ['new_taipei', 'hualien'] },
+          miaoli: { id: 'miaoli', name: '苗栗縣（五戰區）', county: '苗栗縣', owner: 'zone5', originalOwner: 'zone5', hp: 12000, maxHp: 12000, isCoast: true, neighbors: ['taoyuan', 'taichung'] },
+          taichung: { id: 'taichung', name: '臺中市（五戰區）', county: '臺中市', owner: 'zone5', originalOwner: 'zone5', hp: 22000, maxHp: 22000, isCoast: true, isMajorPort: true, isHQ: true, neighbors: ['miaoli', 'nantou', 'chiayi'] },
+          nantou: { id: 'nantou', name: '南投縣（五戰區）', county: '南投縣', owner: 'zone5', originalOwner: 'zone5', hp: 12000, maxHp: 12000, isMountain: true, neighbors: ['taichung', 'hualien', 'chiayi'] },
+          hualien: { id: 'hualien', name: '花蓮縣（二戰區）', county: '花蓮縣', owner: 'zone2', originalOwner: 'zone2', hp: 14000, maxHp: 14000, isCoast: true, isMountain: true, isHQ: true, neighbors: ['yilan', 'nantou', 'taitung'] },
+          taitung: { id: 'taitung', name: '臺東縣（二戰區）', county: '臺東縣', owner: 'zone2', originalOwner: 'zone2', hp: 12000, maxHp: 12000, isCoast: true, isMountain: true, neighbors: ['hualien', 'pingtung'] },
+          chiayi: { id: 'chiayi', name: '嘉義縣市（後備）', county: '嘉義縣', owner: 'reserve', originalOwner: 'reserve', hp: 12000, maxHp: 12000, isCoast: true, neighbors: ['taichung', 'nantou', 'tainan'] },
+          tainan: { id: 'tainan', name: '臺南市（四戰區）', county: '臺南市', owner: 'zone4', originalOwner: 'zone4', hp: 20000, maxHp: 20000, isCoast: true, neighbors: ['chiayi', 'kaohsiung'] },
+          kaohsiung: { id: 'kaohsiung', name: '高雄市（四戰區）', county: '高雄市', owner: 'zone4', originalOwner: 'zone4', hp: 25000, maxHp: 25000, isCoast: true, isMajorPort: true, isHQ: true, neighbors: ['tainan', 'pingtung'] },
+          pingtung: { id: 'pingtung', name: '屏東縣（四戰區）', county: '屏東縣', owner: 'zone4', originalOwner: 'zone4', hp: 12000, maxHp: 12000, isCoast: true, neighbors: ['kaohsiung', 'taitung'] },
+        }
+      };
+    }
 
-  const defMult = getDamageTakenMultiplier(target, worldState);
-  const cappedDmg = applyDamageCap(target, Math.round(rawDamage * defMult));
-  target.hp = Math.max(0, target.hp - cappedDmg);
+    let worldState = createInitialWorld();
+    let selectedFaction = 'zone3';
+    let energy = 0;
+    let jointActiveUntil = 0;
+    let airstrikeMode = false;
 
-  return { blocked: false, reason: null, damageDealt: cappedDmg };
-}
+    // =========================================================================
+    // 核心規則函式
+    // =========================================================================
+    function isZone5Core(t) {
+      return V57_CONFIG.FIFTH_ZONE_CORE_COUNTIES.includes(t.county);
+    }
+
+    function countAdjacentEnemyFactions(t) {
+      const set = new Set();
+      (t.neighbors || []).forEach(nid => {
+        const n = worldState.townships[nid];
+        if (n && n.owner !== t.owner) set.add(n.owner);
+      });
+      return set.size;
+    }
+
+    function isZone5InternalLineActive(t) {
+      return t.owner === 'zone5' && isZone5Core(t) && countAdjacentEnemyFactions(t) >= 2;
+    }
+
+    function hasZone4Unlocked() {
+      if (worldState.meta.zone4DebuffUnlocked) return true;
+      return Object.values(worldState.townships).some(t => {
+        if (t.owner !== 'zone4') return false;
+        if (t.isHQ && t.originalOwner && t.originalOwner !== 'zone4') return true;
+        return V57_CONFIG.FOURTH_ZONE_UNLOCK_METROS.includes(t.county);
+      });
+    }
+
+    function isImmuneToAirstrike(t) {
+      const f = FACTIONS_V57[t.owner];
+      if (!f) return false;
+      if (f.airstrikeImmune === 'all') return true;
+      if (f.airstrikeImmune === 'garrison' && t.county === f.garrisonCounty) return true;
+      return false;
+    }
+
+    function canAttack(attackerId, target) {
+      const attacker = FACTIONS_V57[attackerId];
+      const defender = FACTIONS_V57[target.owner];
+      if (!attacker || !defender || attackerId === target.owner) return false;
+      if (attacker.ignoreAdjacency) return true;
+
+      if (defender.requirePortToBeAttacked && target.isIsland) {
+        const hasPort = Object.values(worldState.townships).some(
+          t => t.owner === attackerId && (t.isPort || t.isMajorPort)
+        );
+        if (!hasPort) return false;
+      }
+
+      if (attacker.canLandAnyCoast && target.isCoast && !target.isIsland) {
+        return true;
+      }
+
+      return (target.neighbors || []).some(nid => worldState.townships[nid]?.owner === attackerId);
+    }
+
+    function getDmgTakenMult(t) {
+      const d = FACTIONS_V57[t.owner];
+      let mult = t.isMountain ? V57_CONFIG.SECOND_ZONE_MOUNTAIN_MULT : 1.0;
+
+      if (d.allTerritoryMountainDefense) {
+        mult = Math.min(mult, V57_CONFIG.SECOND_ZONE_MOUNTAIN_MULT);
+      }
+      if (d.id === 'mp' && t.county === d.garrisonCounty) {
+        mult = Math.min(mult, d.garrisonDmgTakenMult);
+      }
+      if (d.id === 'zone4' && !hasZone4Unlocked()) {
+        mult *= d.initialDmgTakenMult;
+      }
+      if (isZone5InternalLineActive(t)) {
+        mult *= 0.80;
+      }
+      return mult;
+    }
+
+    function applyCap(t, raw) {
+      const now = Date.now();
+      if (!t.winStart || now - t.winStart > V57_CONFIG.DAMAGE_CAP_WINDOW_MS) {
+        t.winStart = now;
+        t.winAccum = 0;
+      }
+      const remain = Math.max(0, V57_CONFIG.DAMAGE_CAP_MAX - t.winAccum);
+      const dmg = Math.min(raw, remain);
+      t.winAccum += dmg;
+      return dmg;
+    }
+
+    function logMsg(text) {
+      const log = document.getElementById('battleLog');
+      const div = document.createElement('div');
+      const time = new Date().toLocaleTimeString('zh-Hant', { hour12: false });
+      div.textContent = `[${time}] ${text}`;
+      log.prepend(div);
+    }
+
+    function addEnergy(amount) {
+      const mult = FACTIONS_V57[selectedFaction].energyGainMult || 1.0;
+      energy = Math.min(100, energy + amount * mult);
+    }
+
+    function handleTileClick(id) {
+      const t = worldState.townships[id];
+      const f = FACTIONS_V57[selectedFaction];
+      const isJoint = Date.now() < jointActiveUntil;
+      const jointMult = isJoint ? 2.0 : 1.0;
+
+      // 空軍炸射模式
+      if (airstrikeMode) {
+        airstrikeMode = false;
+        if (t.owner === selectedFaction) {
+          logMsg(`已取消空襲：不能炸射己方領土 ${t.name}`);
+          render();
+          return;
+        }
+        if (energy < 40) {
+          logMsg(`能量不足（需 40）`);
+          render();
+          return;
+        }
+        energy -= 40;
+        if (isImmuneToAirstrike(t)) {
+          logMsg(`🛡️ 空軍炸射無效！${t.name} 具有防空免疫。`);
+        } else {
+          const dmg = applyCap(t, Math.round(1200 * getDmgTakenMult(t)));
+          t.hp = Math.max(0, t.hp - dmg);
+          logMsg(`✈️ 空軍炸射 ${t.name}，造成 ${dmg} 傷害！`);
+          checkCapture(t, selectedFaction);
+        }
+        render();
+        return;
+      }
+
+      // 己方領土補血
+      if (t.owner === selectedFaction) {
+        let heal = V57_CONFIG.DEFAULT_HEAL_RATE * (f.baseHealMult || 1.0);
+        if (isZone5InternalLineActive(t)) heal *= 1.25;
+        heal = Math.round(heal);
+        t.hp = Math.min(t.maxHp, t.hp + heal);
+        addEnergy(3);
+        logMsg(`💚 ${f.short} 補強 ${t.name} +${heal} HP`);
+        render();
+        return;
+      }
+
+      // 敵方領土攻擊判定
+      if (!canAttack(selectedFaction, t)) {
+        logMsg(`⛔ 無法攻擊 ${t.name}（未鄰接，或缺少跨海港口條件）`);
+        return;
+      }
+
+      // 高司全縣市 200 平均分攤
+      if (f.isCountySpreadAttack) {
+        const targets = Object.values(worldState.townships).filter(
+          x => x.county === t.county && x.owner !== selectedFaction
+        );
+        const totalPower = f.baseAtk * jointMult;
+        const avg = totalPower / targets.length;
+        targets.forEach(x => {
+          const dmg = applyCap(x, Math.round(avg * getDmgTakenMult(x)));
+          x.hp = Math.max(0, x.hp - dmg);
+          checkCapture(x, selectedFaction);
+        });
+        addEnergy(5);
+        logMsg(`🎯 高司全圖投射【${t.county}】（共 ${targets.length} 區），總威力 ${totalPower} 平均分攤！`);
+        render();
+        return;
+      }
+
+      // 一般單點攻擊（含五戰區包圍反擊加成）
+      let atk = f.baseAtk * jointMult;
+      if (selectedFaction === 'zone5') {
+        const hasCoreSurrounded = Object.values(worldState.townships).some(x => isZone5InternalLineActive(x));
+        if (hasCoreSurrounded) atk *= 1.25;
+      }
+      const dmg = applyCap(t, Math.round(atk * getDmgTakenMult(t)));
+      t.hp = Math.max(0, t.hp - dmg);
+      addEnergy(5);
+      logMsg(`⚔️ ${f.short} 攻擊 ${t.name}，造成 ${dmg} 傷害${isJoint ? ' (聯戰2x)' : ''}`);
+      checkCapture(t, selectedFaction);
+      render();
+    }
+
+    function checkCapture(t, attackerId) {
+      if (t.hp > 0) return;
+      const attacker = FACTIONS_V57[attackerId];
+      t.owner = attackerId;
+      if (attackerId === 'mp' && t.county === '臺北市') {
+        t.maxHp = attacker.garrisonMaxHp;
+      }
+      t.hp = Math.round(t.maxHp * attacker.captureHpRatio);
+      logMsg(`🚩 ${attacker.short} 佔領了 ${t.name}！（落地 HP：${t.hp}）`);
+
+      if (attackerId === 'zone4' && !worldState.meta.zone4DebuffUnlocked && hasZone4Unlocked()) {
+        worldState.meta.zone4DebuffUnlocked = true;
+        logMsg(`🔓 第四作戰區達成解鎖條件，「受擊易傷 +20%」已永久解除！`);
+      }
+    }
+
+    // =========================================================================
+    // 畫面渲染
+    // =========================================================================
+    function render() {
+      const fList = document.getElementById('factionList');
+      fList.innerHTML = '';
+      Object.values(FACTIONS_V57).forEach(f => {
+        const btn = document.createElement('button');
+        btn.className = 'faction-btn' + (selectedFaction === f.id ? ' active' : '');
+        btn.innerHTML = `<span class="dot" style="background:${f.color}"></span>${f.short}`;
+        btn.onclick = () => { selectedFaction = f.id; airstrikeMode = false; render(); };
+        fList.appendChild(btn);
+      });
+
+      document.getElementById('factionDesc').textContent = FACTIONS_V57[selectedFaction].desc;
+      document.getElementById('zone4Status').textContent = hasZone4Unlocked()
+        ? '四戰區易傷：已解除'
+        : '四戰區易傷：+20% 生效中';
+
+      document.getElementById('energyText').textContent = `${Math.floor(energy)} / 100`;
+      document.getElementById('energyBar').style.width = `${energy}%`;
+      document.getElementById('jointBtn').disabled = energy < 50;
+      document.getElementById('airstrikeBtn').disabled = energy < 40;
+
+      const isJoint = Date.now() < jointActiveUntil;
+      document.getElementById('jointStatus').textContent = isJoint
+        ? `聯戰命令 2x 啟動中（剩 ${Math.ceil((jointActiveUntil - Date.now()) / 1000)} 秒）`
+        : '';
+      document.getElementById('modeHint').textContent = airstrikeMode
+        ? '模式：請點選敵方據點進行空軍炸射！'
+        : '模式：一般攻防';
+
+      const grid = document.getElementById('mapGrid');
+      grid.innerHTML = '';
+      Object.values(worldState.townships).forEach(t => {
+        const owner = FACTIONS_V57[t.owner];
+        const pct = Math.round((t.hp / t.maxHp) * 100);
+        const div = document.createElement('div');
+        div.className = 'tile';
+        div.style.borderColor = owner.color;
+
+        const tags = [];
+        if (t.isMajorPort || t.isPort) tags.push('港');
+        if (t.isMountain) tags.push('山');
+        if (t.isHQ) tags.push('指');
+        if (isImmuneToAirstrike(t)) tags.push('防空');
+        if (isZone5InternalLineActive(t)) tags.push('內線');
+
+        div.innerHTML = `
+          <div class="tile-head">
+            <span>${t.name}</span>
+          </div>
+          <div class="tile-meta">
+            <span style="color:${owner.color};font-weight:700;">${owner.short}</span>
+            ${tags.map(x => `<span class="tag">${x}</span>`).join('')}
+          </div>
+          <div class="hp-bg">
+            <div class="hp-fill" style="width:${pct}%;background:${owner.color};"></div>
+          </div>
+          <div class="hp-text">
+            <span>${t.hp} / ${t.maxHp}</span>
+            <span>${pct}%</span>
+          </div>
+        `;
+        div.onclick = () => handleTileClick(t.id);
+        grid.appendChild(div);
+      });
+    }
+
+    document.getElementById('jointBtn').onclick = () => {
+      if (energy < 50) return;
+      energy -= 50;
+      jointActiveUntil = Date.now() + 10000;
+      logMsg(`🔥 ${FACTIONS_V57[selectedFaction].short} 開啟「聯戰命令 2x」（持續 10 秒）！`);
+      render();
+    };
+
+    document.getElementById('airstrikeBtn').onclick = () => {
+      if (energy < 40) return;
+      airstrikeMode = !airstrikeMode;
+      render();
+    };
+
+    document.getElementById('resetBtn').onclick = () => {
+      worldState = createInitialWorld();
+      energy = 0;
+      jointActiveUntil = 0;
+      airstrikeMode = false;
+      document.getElementById('battleLog').innerHTML = '';
+      logMsg('戰局已重置為 Taiwan-fight v5.7 初始狀態。');
+      render();
+    };
+
+    setInterval(() => {
+      if (Date.now() < jointActiveUntil) render();
+    }, 500);
+
+    logMsg('歡迎進入 Taiwan-fight v5.7 定案版！請先選擇陣營，再點擊戰場據點進行測試。');
+    render();
+  </script>
+</body>
+</html>
