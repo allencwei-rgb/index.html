@@ -1,692 +1,429 @@
-<!DOCTYPE html>
-<html lang="zh-Hant">
-<head>
-  <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
-  <title>國軍版：台灣作戰區領土戰 v5.6（徹底合併碎鎮＋即時佔領版）</title>
-  <script src="https://cdn.tailwindcss.com"></script>
-  <script src="https://d3js.org/d3.v7.min.js"></script>
-  <script src="https://unpkg.com/topojson-client@3"></script>
-  <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+TC:wght@400;500;700;900&family=Share+Tech+Mono&display=swap" rel="stylesheet">
-  <style>
-    :root { --bg-dark: #0e1310; --panel-bg: #17201a; --border-olive: #3a4a3f; }
-    body {
-      font-family: 'Noto Sans TC', sans-serif; background-color: var(--bg-dark); color: #e5e7eb;
-      background-image: linear-gradient(rgba(58, 74, 63, 0.14) 1px, transparent 1px), linear-gradient(90deg, rgba(58, 74, 63, 0.14) 1px, transparent 1px);
-      background-size: 28px 28px; overflow-x: hidden;
+/**
+ * Taiwan-fight v5.7 — 9 大單位平衡與戰鬥核心規則
+ * 適用於前端狀態計算與 Firebase Realtime Database 寫入前驗證
+ */
+
+// 1. 基礎常數設定
+export const V57_CONFIG = {
+  DAMAGE_CAP_WINDOW_MS: 1500, // 1.5 秒傷害上限視窗
+  DAMAGE_CAP_MAX: 1500,       // 單區每視窗最大傷害
+  DEFAULT_BASE_ATK: 50,
+  DEFAULT_CAPTURE_HP_RATIO: 0.60,
+  DEFAULT_HEAL_RATE: 50,
+  SIX_METROS: ['臺北市', '新北市', '桃園市', '臺中市', '臺南市', '高雄市'],
+  FOURTH_ZONE_UNLOCK_METROS: ['臺北市', '新北市', '桃園市', '臺中市'],
+  FIFTH_ZONE_CORE_COUNTIES: ['苗栗縣', '臺中市', '彰化縣', '南投縣', '雲林縣'],
+  SECOND_ZONE_MOUNTAIN_MULT: 0.60, // 山地減傷 40%
+  ISLAND_FACTIONS: ['offshore', 'zone1'], // 金馬、澎湖
+};
+
+// 2. 9 大單位設定表
+export const FACTIONS_V57 = {
+  zone1: {
+    id: 'zone1',
+    name: '第一作戰區（澎湖）',
+    color: '#06b6d4',
+    baseAtk: 85,
+    captureHpRatio: 0.85,        // 佔領後直接以 85% 血量落地
+    canLandAnyCoast: true,       // 可直接登陸本島任意沿岸
+    requirePortToBeAttacked: true, // 本島必須有港口才能反打
+    noSupplyCut: false,
+    airstrikeImmune: 'none',
+    energyGainMult: 1.0,
+    baseHealMult: 1.0,
+  },
+  zone2: {
+    id: 'zone2',
+    name: '第二作戰區（花東）',
+    color: '#22c55e',
+    baseAtk: 50,
+    captureHpRatio: 0.60,
+    allTerritoryMountainDefense: true, // 所有領土(含新佔領)皆享山地減傷 40%，不與原生山地疊加
+    canLandAnyCoast: false,
+    requirePortToBeAttacked: false,
+    noSupplyCut: false,
+    airstrikeImmune: 'none',
+    energyGainMult: 1.0,
+    baseHealMult: 1.0,
+  },
+  zone3: {
+    id: 'zone3',
+    name: '第三作戰區（北基桃竹宜）',
+    color: '#3b82f6',
+    baseAtk: 50,
+    captureHpRatio: 0.60,
+    canLandAnyCoast: false,
+    requirePortToBeAttacked: false,
+    noSupplyCut: false,
+    airstrikeImmune: 'none',
+    energyGainMult: 1.0,
+    baseHealMult: 1.0,
+  },
+  zone4: {
+    id: 'zone4',
+    name: '第四作戰區（嘉南高屏）',
+    color: '#f97316',
+    baseAtk: 50,
+    captureHpRatio: 0.60,
+    initialDmgTakenMult: 1.20,   // 初始受擊易傷 +20%
+    canUnlockVulnerability: true, // 打下其他指揮所或他都六都即解除易傷
+    canLandAnyCoast: false,
+    requirePortToBeAttacked: false,
+    noSupplyCut: false,
+    airstrikeImmune: 'none',
+    energyGainMult: 1.0,
+    baseHealMult: 1.0,
+  },
+  zone5: {
+    id: 'zone5',
+    name: '第五作戰區（苗中彰投雲）',
+    color: '#a855f7',
+    baseAtk: 50,
+    captureHpRatio: 0.60,
+    energyGainMult: 1.50,        // 集氣速度 +50%
+    internalLineBuffCoreOnly: true, // 僅限原始五戰區領土觸發被包圍加成
+    canLandAnyCoast: false,
+    requirePortToBeAttacked: false,
+    noSupplyCut: false,
+    airstrikeImmune: 'none',
+    baseHealMult: 1.0,
+  },
+  offshore: {
+    id: 'offshore',
+    name: '外島防衛部（金馬）',
+    color: '#eab308',
+    baseAtk: 120,                // 基礎攻擊力 120（極速破港）
+    captureHpRatio: 0.60,
+    canLandAnyCoast: true,       // 可直接登陸本島任意沿岸
+    requirePortToBeAttacked: true, // 本島必須有港口才能反打
+    noSupplyCut: false,
+    airstrikeImmune: 'none',
+    energyGainMult: 1.0,
+    baseHealMult: 1.0,
+  },
+  mp: {
+    id: 'mp',
+    name: '憲兵指揮部（臺北市）',
+    color: '#64748b',
+    baseAtk: 50,
+    captureHpRatio: 0.60,
+    garrisonCounty: '臺北市',
+    garrisonMaxHp: 30000,
+    garrisonDmgTakenMult: 0.55,  // 首都衛戍減傷 45%
+    airstrikeImmune: 'garrison', // 位於衛戍區（臺北市）內免疫空襲
+    canLandAnyCoast: false,
+    requirePortToBeAttacked: false,
+    noSupplyCut: false,
+    energyGainMult: 1.0,
+    baseHealMult: 1.0,
+  },
+  reserve: {
+    id: 'reserve',
+    name: '後備指揮部',
+    color: '#84cc16',
+    baseAtk: 50,
+    captureHpRatio: 0.60,
+    noSupplyCut: true,           // 免斷補
+    baseHealMult: 2.0,           // 防守補血 2 倍
+    canCrossSupport: true,       // 可跨區協防
+    canLandAnyCoast: false,
+    requirePortToBeAttacked: false,
+    airstrikeImmune: 'none',
+    energyGainMult: 1.0,
+  },
+  hq: {
+    id: 'hq',
+    name: '高司單位',
+    color: '#ef4444',
+    baseAtk: 200,                // 總威力 200 平均分攤給該縣市所有敵方鄉鎮
+    isCountySpreadAttack: true,
+    ignoreAdjacency: true,       // 無視鄰接全圖投射
+    noSupplyCut: true,           // 免斷補
+    airstrikeImmune: 'all',      // 全領土完全免疫空襲
+    canLandAnyCoast: false,
+    requirePortToBeAttacked: false,
+    energyGainMult: 1.0,
+    baseHealMult: 1.0,
+  },
+};
+
+// ============================================================================
+// 3. 戰術判定輔助函式
+// ============================================================================
+
+/**
+ * 檢查某鄉鎮是否為第五作戰區的「原始領土」
+ */
+export function isZone5CoreTownship(township) {
+  return V57_CONFIG.FIFTH_ZONE_CORE_COUNTIES.includes(township.county);
+}
+
+/**
+ * 計算該鄉鎮周邊有幾個「不同」的敵對陣營相鄰
+ */
+export function countAdjacentEnemyFactions(townshipId, worldState, ownerId) {
+  const township = worldState.townships[townshipId];
+  if (!township || !township.neighbors) return 0;
+
+  const enemyFactions = new Set();
+  for (const neighborId of township.neighbors) {
+    const neighbor = worldState.townships[neighborId];
+    if (neighbor && neighbor.owner && neighbor.owner !== ownerId) {
+      enemyFactions.add(neighbor.owner);
     }
-    .font-mono-tech { font-family: 'Share Tech Mono', monospace; }
-    .town-path { cursor: pointer; stroke: rgba(15, 22, 17, 0.8); stroke-width: 0.35; vector-effect: non-scaling-stroke; transition: filter 0.1s ease, fill-opacity 0.1s ease; }
-    .town-path:hover { filter: brightness(1.45); stroke: #fde047 !important; stroke-width: 1.5 !important; }
-    .town-frontline { stroke: #f87171 !important; stroke-width: 1.1 !important; stroke-dasharray: 2.5 1.5; }
-    .town-locked { filter: saturate(0.72) brightness(0.84); }
-    .town-dimmed { opacity: 0.14 !important; }
-    .hoi-watermark {
-      pointer-events: none;
-      user-select: none;
-      font-weight: 900;
-      text-anchor: middle;
-      dominant-baseline: middle;
-      letter-spacing: 0.18em;
-      paint-order: stroke;
-      stroke: rgba(0, 0, 0, 0.55);
-      stroke-width: 2px;
-      stroke-linejoin: round;
+  }
+  return enemyFactions.size;
+}
+
+/**
+ * 判定第五作戰區是否在該鄉鎮觸發「背腹受敵（內線死守）」加成
+ * 條件：屬於第五作戰區 + 屬於原始五縣市 + 與 2 個(含)以上敵對單位相鄰
+ */
+export function isZone5InternalLineActive(township, worldState) {
+  if (township.owner !== 'zone5') return false;
+  if (!isZone5CoreTownship(township)) return false;
+  return countAdjacentEnemyFactions(township.id, worldState, 'zone5') >= 2;
+}
+
+/**
+ * 判定第四作戰區是否已解除「受擊易傷 +20%」debuff
+ * 條件：佔領任一其他陣營的指揮所，或佔領其他四都（北、新北、桃、中）任一鄉鎮
+ */
+export function hasZone4UnlockedDebuff(worldState) {
+  if (worldState.meta?.zone4DebuffUnlocked) return true;
+
+  for (const t of Object.values(worldState.townships)) {
+    if (t.owner !== 'zone4') continue;
+    // 佔領其他陣營的指揮所
+    if (t.isHQ && t.originalOwner && t.originalOwner !== 'zone4') {
+      return true;
     }
-    @keyframes dashMove { to { stroke-dashoffset: -24; } }
-    .sea-route-line { fill: none; stroke: #38bdf8; stroke-width: 1.2; stroke-dasharray: 5 3; vector-effect: non-scaling-stroke; animation: dashMove 1.1s linear infinite; pointer-events: none; }
-    @keyframes floatUp { 0% { opacity: 1; transform: translate(-50%, -20%) scale(0.9); } 50% { transform: translate(-50%, -95%) scale(1.18); } 100% { opacity: 0; transform: translate(-50%, -150%) scale(1); } }
-    .floating-text { position: fixed; pointer-events: none; font-weight: 900; z-index: 9999; text-shadow: 0 2px 6px rgba(0,0,0,0.92); animation: floatUp 0.78s cubic-bezier(0.22,1,0.36,1) forwards; }
-    @keyframes marquee { 0%{transform:translateX(100%);} 100%{transform:translateX(-100%);} }
-    .animate-marquee { display: inline-block; white-space: nowrap; animation: marquee 28s linear infinite; }
-    ::-webkit-scrollbar { width: 6px; height: 6px; } ::-webkit-scrollbar-track { background: #131814; } ::-webkit-scrollbar-thumb { background: #3a4a3f; border-radius: 3px; }
-  </style>
-</head>
-<body class="min-h-screen flex flex-col">
-
-  <header class="bg-[#141a16]/95 border-b border-[#3a4a3f] sticky top-0 z-40 backdrop-blur">
-    <div class="bg-amber-950/80 border-b border-amber-700/50 text-amber-300 text-xs py-1 px-2 overflow-hidden flex items-center gap-2">
-      <span class="bg-amber-500 text-black font-bold px-1.5 py-0.5 rounded text-[10px] shrink-0">保防宣導</span>
-      <div class="overflow-hidden w-full">
-        <span class="animate-marquee font-medium">
-          保密防諜，人人有責！v5.6 已徹底合併所有破碎鄉鎮與 (海) 區塊，點擊清單或地圖任何碎塊皆會同步扣血與即時佔領！
-        </span>
-      </div>
-    </div>
-
-    <div class="max-w-7xl mx-auto px-3 sm:px-6 py-2 flex flex-wrap items-center justify-between gap-2">
-      <div class="flex items-center gap-2.5">
-        <div class="w-9 h-9 rounded-lg bg-[#2a382e] border border-amber-500/60 flex items-center justify-center shadow-lg">
-          <svg class="w-5 h-5 text-amber-400" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
-            <path stroke-linecap="round" stroke-linejoin="round" d="M12 3l8 4v6c0 5.25-3.5 9.74-8 11-4.5-1.26-8-5.75-8-11V7l8-4z"/>
-          </svg>
-        </div>
-        <div>
-          <h1 class="text-base sm:text-lg font-black tracking-wide text-amber-400 leading-tight flex flex-wrap items-center gap-1.5">
-            台灣作戰區領土戰
-            <span id="syncStatus" class="text-[10px] bg-yellow-950 border border-yellow-600 text-yellow-300 px-2 py-0.5 rounded font-mono-tech">🟡 連線中</span>
-            <span id="weekCountdown" class="text-[10px] bg-sky-950 border border-sky-600 text-sky-300 px-2 py-0.5 rounded font-mono-tech">週結算計算中...</span>
-          </h1>
-          <p class="text-[11px] text-emerald-300/80 font-mono-tech">v5.6 // 合併碎鎮＋浮水印版圖＋整條可點＋即時佔領</p>
-        </div>
-      </div>
-
-      <div class="flex items-center gap-1.5 flex-wrap">
-        <div class="flex items-center gap-1.5 bg-[#202922] border border-[#3a4a3f] px-2.5 py-1 rounded-lg text-xs">
-          <span class="text-gray-400">所屬：</span>
-          <span id="currentFactionDot" class="w-2.5 h-2.5 rounded-full bg-blue-500 inline-block"></span>
-          <span id="currentFactionName" class="font-bold text-white">第三作戰區</span>
-        </div>
-        <button onclick="openTargetListModal()" class="text-xs bg-sky-900/80 hover:bg-sky-800 border border-sky-400/70 text-sky-200 px-2.5 py-1.5 rounded-lg font-bold transition">🔍 找小區/港口</button>
-        <button onclick="openFactionModal()" class="text-xs bg-[#2c3a30] hover:bg-[#384a3d] border border-[#4a5e50] text-amber-300 px-2.5 py-1.5 rounded-lg font-bold transition">切換陣營</button>
-        <button onclick="resetCloudConfirm()" class="text-xs bg-red-950/70 hover:bg-red-900 border border-red-500/70 text-red-200 px-2.5 py-1.5 rounded-lg font-bold transition">🔒 管理員重置</button>
-      </div>
-    </div>
-  </header>
-
-  <div id="hqPenaltyBanner" class="hidden bg-red-950/95 border-b border-red-500/80 py-1.5 px-4 text-center text-xs font-bold text-red-200">
-    <span id="hqPenaltyText"></span>
-  </div>
-
-  <div id="endedBanner" class="hidden bg-amber-950/95 border-b border-amber-400 py-1.5 px-4 text-center text-xs font-bold text-amber-200">
-    <span>🏆 本週戰役已結束！戰報已鎖定，等待每週日 24:00 自動重置（或由管理員手動重置）。</span>
-    <button onclick="document.getElementById('victoryModal').classList.remove('hidden')" class="ml-2 underline text-amber-300">查看戰報</button>
-  </div>
-
-  <div id="buffBanner" class="hidden bg-emerald-950/90 border-b border-emerald-500/60 py-1.5 text-center text-xs font-bold text-emerald-300">
-    <span id="buffBannerText"></span>
-  </div>
-
-  <main id="gameRoot" class="max-w-7xl w-full mx-auto px-3 sm:px-6 py-4 flex-1 grid grid-cols-1 lg:grid-cols-12 gap-4">
-
-    <section class="lg:col-span-8 bg-[#18201a] border border-[#3a4a3f] rounded-2xl p-3 sm:p-4 flex flex-col shadow-xl relative overflow-hidden">
-      <div class="flex flex-wrap items-center justify-between gap-2 pb-2.5 mb-2 border-b border-[#2e3b32]">
-        <div id="territoryStats" class="flex flex-wrap gap-1.5 text-[11px] font-mono-tech"></div>
-        <div class="flex flex-wrap items-center gap-1 text-[11px]">
-          <span class="text-gray-400">篩選：</span>
-          <button onclick="setTerrainFilter('all')" data-filter="all" class="filter-btn bg-amber-500 text-black font-bold px-2 py-0.5 rounded">全部</button>
-          <button onclick="setTerrainFilter('frontline')" data-filter="frontline" class="filter-btn bg-[#253028] text-red-300 px-2 py-0.5 rounded">可攻</button>
-          <button onclick="setTerrainFilter('hq')" data-filter="hq" class="filter-btn bg-[#253028] text-amber-200 px-2 py-0.5 rounded">高司</button>
-          <button onclick="setTerrainFilter('mp')" data-filter="mp" class="filter-btn bg-[#253028] text-rose-300 px-2 py-0.5 rounded">憲兵</button>
-          <button onclick="setTerrainFilter('reserve')" data-filter="reserve" class="filter-btn bg-[#253028] text-lime-300 px-2 py-0.5 rounded">後備</button>
-          <button onclick="setTerrainFilter('cut')" data-filter="cut" class="filter-btn bg-[#253028] text-yellow-300 px-2 py-0.5 rounded">斷補</button>
-          <button onclick="resetZoom()" class="bg-[#2c3a30] border border-[#4a5e50] text-emerald-300 px-2 py-0.5 rounded">重設視角</button>
-        </div>
-      </div>
-
-      <div id="mapContainer" class="relative w-full flex-1 min-h-[540px] sm:min-h-[620px] bg-[#0b100d] rounded-xl border border-[#2b382f] overflow-hidden">
-        <div id="mapLoading" class="absolute inset-0 flex flex-col items-center justify-center bg-[#0b100d]/95 z-30 text-center p-4">
-          <div class="w-10 h-10 border-4 border-amber-500 border-t-transparent rounded-full animate-spin mb-3"></div>
-          <p class="text-sm font-bold text-amber-300">正在同步雲端戰場與合併鄉鎮邊界...</p>
-        </div>
-
-        <div id="townTooltip" class="hidden absolute top-3 right-3 z-20 bg-[#111713]/95 border border-amber-400/80 rounded-xl px-3.5 py-2.5 text-xs shadow-2xl pointer-events-none backdrop-blur min-w-[230px]">
-          <div class="flex items-center justify-between gap-2">
-            <span id="ttName" class="font-black text-amber-300 text-sm">鄉鎮名稱</span>
-            <span id="ttTerrainBadge" class="text-[10px] px-1.5 py-0.5 rounded font-bold">地形</span>
-          </div>
-          <div id="ttFaction" class="text-gray-300 text-[11px] mt-0.5">所屬陣營</div>
-          <div id="ttStatus" class="text-[11px] font-bold mt-1"></div>
-          <div id="ttSupply" class="text-[11px] font-bold mt-0.5"></div>
-          <div id="ttClicks" class="text-[11px] text-amber-200/90 mt-0.5">累計交戰：0 次</div>
-          <div id="ttBonus" class="text-[11px] text-emerald-300 mt-0.5">加成說明</div>
-          <div class="flex items-center gap-2 mt-2">
-            <span class="text-[10px] text-gray-400 font-mono-tech">HP</span>
-            <div class="flex-1 h-2 bg-black/70 rounded-full overflow-hidden border border-[#3a4a3f]">
-              <div id="ttHpBar" class="h-full bg-emerald-400" style="width: 100%;"></div>
-            </div>
-            <span id="ttHpText" class="font-mono-tech text-[11px] text-white font-bold">10,000</span>
-          </div>
-        </div>
-
-        <div class="absolute bottom-2 left-2 z-20 bg-[#111512]/85 border border-[#3a4a3f] rounded-lg px-2 py-1 text-[10px] text-gray-300 pointer-events-none">
-          需 100% 統一全圖才出戰報｜每週日 24:00 自動重置
-        </div>
-
-        <svg id="taiwanMapSvg" class="w-full h-full select-none"></svg>
-      </div>
-    </section>
-
-    <aside class="lg:col-span-4 flex flex-col gap-4">
-      <div class="bg-[#18201a] border border-[#3a4a3f] rounded-2xl p-4 shadow-xl">
-        <div class="flex items-center justify-between mb-2">
-          <h2 class="text-sm font-black text-amber-400">🎖️ 高司支援系統</h2>
-          <span id="energyText" class="font-mono-tech text-xs font-bold text-emerald-300">0%</span>
-        </div>
-        <div class="w-full h-3.5 bg-[#0f1411] rounded-full overflow-hidden border border-[#3a4a3f] mb-3">
-          <div id="energyBar" class="h-full bg-gradient-to-r from-emerald-600 via-amber-500 to-yellow-300 transition-all duration-150" style="width: 0%;"></div>
-        </div>
-        <div class="grid grid-cols-1 gap-2">
-          <button id="btnCmdCenter" onclick="useSupport('cmd')" disabled class="flex items-center justify-between bg-[#222d25] border border-[#3a4a3f] disabled:opacity-40 hover:enabled:border-amber-400 rounded-xl px-3 py-2 text-left transition">
-            <div><div class="text-xs font-bold text-amber-300">聯戰命令（衡山）</div><div class="text-[11px] text-gray-400">10秒內點擊傷害與補血加倍 (2x)</div></div>
-            <span class="font-mono-tech text-[11px] bg-black/40 px-2 py-1 rounded text-amber-200">40%</span>
-          </button>
-          <button id="btnAirForce" onclick="useSupport('air')" disabled class="flex items-center justify-between bg-[#222d25] border border-[#3a4a3f] disabled:opacity-40 hover:enabled:border-sky-400 rounded-xl px-3 py-2 text-left transition">
-            <div><div class="text-xs font-bold text-sky-300">空軍支援炸射</div><div class="text-[11px] text-gray-400">跨區隨機打擊 20 個敵方鄉鎮 (-500 HP)</div></div>
-            <span class="font-mono-tech text-[11px] bg-black/40 px-2 py-1 rounded text-sky-200">60%</span>
-          </button>
-          <button id="btnLogistics" onclick="useSupport('log')" disabled class="flex items-center justify-between bg-[#222d25] border border-[#3a4a3f] disabled:opacity-40 hover:enabled:border-emerald-400 rounded-xl px-3 py-2 text-left transition">
-            <div><div id="logBtnTitle" class="text-xs font-bold text-emerald-300">後勤補給</div><div id="logBtnDesc" class="text-[11px] text-gray-400">全體未斷補我方鄉鎮 +600 HP</div></div>
-            <span class="font-mono-tech text-[11px] bg-black/40 px-2 py-1 rounded text-emerald-200">50%</span>
-          </button>
-        </div>
-      </div>
-
-      <div class="bg-[#18201a] border border-[#3a4a3f] rounded-2xl p-4 shadow-xl flex flex-col flex-1 min-h-[300px] max-h-[420px]">
-        <div class="flex items-center justify-between pb-2 mb-2 border-b border-[#2e3b32]">
-          <h2 class="text-sm font-black text-emerald-300">💬 全服保防聯戰聊天室</h2>
-          <span class="text-[10px] bg-emerald-950 text-emerald-300 border border-emerald-700 px-2 py-0.5 rounded-full">雲端即時同步</span>
-        </div>
-        <div id="chatMessages" class="flex-1 overflow-y-auto space-y-2 pr-1 text-xs mb-3"></div>
-        <form onsubmit="handleChatSubmit(event)" class="flex gap-2">
-          <input id="chatInput" type="text" maxlength="60" placeholder="全服喊話... (敏感字自動攔截)" class="flex-1 bg-[#101511] border border-[#3a4a3f] focus:border-amber-400 rounded-lg px-3 py-2 text-xs text-white outline-none" />
-          <button type="submit" class="bg-amber-500 hover:bg-amber-400 text-black font-bold px-3.5 py-2 rounded-lg text-xs shrink-0">發送</button>
-        </form>
-      </div>
-    </aside>
-  </main>
-
-  <div id="targetListModal" class="hidden fixed inset-0 bg-black/80 backdrop-blur-sm z-50 flex items-center justify-center p-4">
-    <div class="bg-[#1a221c] border-2 border-sky-400/80 rounded-2xl max-w-md w-full p-4 shadow-2xl flex flex-col max-h-[85vh]">
-      <div class="flex items-center justify-between pb-2 mb-2 border-b border-[#3a4a3f]">
-        <h2 class="text-base font-black text-sky-300">🔍 快速清單（整條皆可點擊）</h2>
-        <button onclick="document.getElementById('targetListModal').classList.add('hidden')" class="text-gray-400 hover:text-white font-bold px-2">✕</button>
-      </div>
-      <p class="text-[11px] text-gray-400 mb-2">已徹底合併所有碎塊；<span class="text-red-400 font-bold">攻擊目標</span>固定排在最上方，直接點選整條方框即可行動：</p>
-      <div id="targetListBody" class="overflow-y-auto space-y-2 text-xs flex-1 pr-1"></div>
-    </div>
-  </div>
-
-  <div id="factionModal" class="fixed inset-0 bg-black/80 backdrop-blur-sm z-50 flex items-center justify-center p-4">
-    <div class="bg-[#1a221c] border-2 border-[#45594b] rounded-2xl max-w-2xl w-full p-6 shadow-2xl max-h-[90vh] overflow-y-auto">
-      <div class="text-center mb-4">
-        <span class="inline-block bg-emerald-500/20 text-emerald-300 border border-emerald-500/40 text-xs font-bold px-3 py-1 rounded-full mb-2">MULTIPLAYER v5.6</span>
-        <h2 class="text-xl sm:text-2xl font-black text-white">選擇你的所屬陣營（9 大單位）</h2>
-        <p class="text-xs sm:text-sm text-gray-400 mt-1">100% 統一出戰報｜每週日 24:00 自動重置</p>
-      </div>
-      <div id="factionOptionsGrid" class="grid grid-cols-1 sm:grid-cols-2 gap-2.5"></div>
-    </div>
-  </div>
-
-  <div id="victoryModal" class="hidden fixed inset-0 bg-black/85 backdrop-blur-sm z-50 flex items-center justify-center p-4">
-    <div class="bg-[#1a221c] border-2 border-amber-400 rounded-2xl max-w-md w-full p-6 text-center shadow-2xl">
-      <div class="text-4xl mb-2">🏆</div>
-      <h2 id="victoryTitle" class="text-xl font-black text-amber-300 mb-2">戰役結算！</h2>
-      <p id="victoryDesc" class="text-sm text-gray-200 mb-4"></p>
-      <div class="bg-[#121814] border border-[#3a4a3f] rounded-xl p-3 text-left mb-4">
-        <div class="text-xs font-black text-amber-400 mb-2">⚔️ 本輪三大重大戰役（最高點擊鄉鎮）</div>
-        <div id="topBattlesList" class="space-y-1.5 text-xs text-gray-200"></div>
-      </div>
-      <p class="text-[11px] text-gray-400 mb-3">戰果已鎖定，將於本週日 24:00 自動重置開啟新一輪戰役（管理員亦可手動重置）。</p>
-      <button onclick="document.getElementById('victoryModal').classList.add('hidden')" class="bg-amber-500 hover:bg-amber-400 text-black font-black px-5 py-2 rounded-lg text-sm">確認</button>
-    </div>
-  </div>
-
-  <script>
-    const DB_URL = 'https://taiwan-fight-default-rtdb.asia-southeast1.firebasedatabase.app';
-    const ADMIN_PIN = '8888';
-    const MAX_DMG_PER_BATCH = 1500;
-
-    const FACTIONS = {
-      f1: { id: 'f1', name: '第一作戰區', flag: '一', desc: '澎湖縣', color: '#06b6d4', dark: '#0e7490', capitalHint: ['馬公'] },
-      f2: { id: 'f2', name: '第二作戰區', flag: '二', desc: '花蓮縣、臺東縣', color: '#22c55e', dark: '#15803d', capitalHint: ['花蓮市', '臺東市', '台東市'] },
-      f3: { id: 'f3', name: '第三作戰區', flag: '三', desc: '新北基桃竹宜（不含北市）', color: '#3b82f6', dark: '#1d4ed8', capitalHint: ['板橋', '桃園區', '基隆'] },
-      f4: { id: 'f4', name: '第四作戰區', flag: '四', desc: '嘉南高屏', color: '#f97316', dark: '#c2410c', capitalHint: ['苓雅', '前金', '三民', '中西區', '左營'] },
-      f5: { id: 'f5', name: '第五作戰區', flag: '五', desc: '苗中彰投雲', color: '#a855f7', dark: '#7e22ce', capitalHint: ['西屯', '北區', '彰化市'] },
-      f6: { id: 'f6', name: '外島防衛部', flag: '外', desc: '金馬（獎勵：可登陸任意沿岸）', color: '#eab308', dark: '#a16207', capitalHint: ['金湖', '金城', '南竿'] },
-      mp: { id: 'mp', name: '憲兵指揮部', flag: '憲', desc: '臺北市衛戍（3萬HP＋減傷45%）', color: '#f43f5e', dark: '#be123c', capitalHint: ['中正區', '中山區', '信義區'] },
-      reserve: { id: 'reserve', name: '後備指揮部', flag: '後', desc: '各縣市據點（免斷補＋防守2x）', color: '#84cc16', dark: '#4d7c0f', capitalHint: ['新莊', '中壢', '豐原', '鳳山'] },
-      hq: { id: 'hq', name: '高司單位', flag: '司', desc: '平行各區（獎勵：無視鄰接全圖投射）', color: '#e2e8f0', dark: '#475569', capitalHint: ['大直', '內湖', '松山', '大安'] }
-    };
-
-    const SIX_METROS = ['臺北市', '台北市', '新北市', '桃園市', '臺中市', '台中市', '臺南市', '台南市', '高雄市'];
-    const MOUNTAIN_KEYWORDS = ['烏來', '復興', '尖石', '五峰', '泰安', '和平', '仁愛', '信義鄉', '阿里山', '那瑪夏', '桃源', '茂林', '霧臺', '三地門', '瑪家', '泰武', '來義', '春日', '獅子', '牡丹', '秀林', '萬榮', '卓溪', '海端', '延平', '金峰', '達仁', '大同', '南澳', '鹿谷', '魚池', '水里', '中寮', '國姓', '集集', '坪林', '雙溪', '石碇', '瑞芳', '平溪', '埔里'];
-    const COAST_KEYWORDS = ['港', '淡水', '八里', '金山', '萬里', '貢寮', '蘇澳', '頭城', '新屋', '觀音', '大園', '香山', '竹南', '後龍', '通霄', '苑裡', '大安', '清水', '梧棲', '龍井', '伸港', '線西', '鹿港', '芳苑', '大城', '麥寮', '臺西', '台西', '口湖', '四湖', '東石', '布袋', '北門', '將軍', '七股', '安平', '安南', '茄萣', '永安', '彌陀', '梓官', '旗津', '林園', '東港', '林邊', '佳冬', '枋寮', '枋山', '車城', '恆春', '滿州', '大武', '太麻里', '成功', '長濱', '東河', '豐濱', '新城', '馬公', '金湖', '金沙', '烈嶼', '南竿', '北竿', '東引', '莒光', '琉球', '綠島', '蘭嶼'];
-    const HUB_PORTS = [
-      { key: '基隆', match: (c, t) => c.includes('基隆') && (t.includes('中正') || t.includes('仁愛') || t.includes('中山')) },
-      { key: '台北港(八里)', match: (c, t) => c.includes('新北') && t.includes('八里') },
-      { key: '台中港(梧棲)', match: (c, t) => (c.includes('臺中') || c.includes('台中')) && t.includes('梧棲') },
-      { key: '高雄港', match: (c, t) => c.includes('高雄') && (t.includes('鼓山') || t.includes('旗津') || t.includes('小港')) },
-      { key: '花蓮港', match: (c, t) => c.includes('花蓮') && t.includes('花蓮市') },
-      { key: '蘇澳港', match: (c, t) => c.includes('宜蘭') && t.includes('蘇澳') }
-    ];
-    const FIXED_SEA_ROUTES = [['基隆','南竿'],['基隆','東引'],['基隆','北竿'],['布袋','馬公'],['高雄','馬公'],['高雄','金湖'],['高雄','金城'],['東港','琉球'],['臺東市','綠島'],['台東市','綠島'],['臺東市','蘭嶼'],['台東市','蘭嶼'],['蘇澳','花蓮市']];
-
-    // 去除 (海) 等碎塊標記並統一台/臺，讓同名鄉鎮徹底合併
-    function normalizeTownName(name) {
-      return (name || '').replace(/\(.*?\)|（.*?）/g, '').replace(/\s+/g, '').trim();
+    // 佔領其他四都（臺北市、新北市、桃園市、臺中市）
+    if (V57_CONFIG.FOURTH_ZONE_UNLOCK_METROS.includes(t.county)) {
+      return true;
     }
-    function normalizeCountyName(name) {
-      return (name || '').replace(/台/g, '臺').replace(/\s+/g, '').trim();
+  }
+  return false;
+}
+
+/**
+ * 判定某陣營是否免疫空襲
+ */
+export function isImmuneToAirstrike(township) {
+  const faction = FACTIONS_V57[township.owner];
+  if (!faction) return false;
+  if (faction.airstrikeImmune === 'all') return true;
+  if (faction.airstrikeImmune === 'garrison' && township.county === faction.garrisonCounty) {
+    return true;
+  }
+  return false;
+}
+
+/**
+ * 判定攻擊方是否可以合法攻擊目標鄉鎮
+ */
+export function canAttackTownship(attackerId, targetTownship, worldState) {
+  const attacker = FACTIONS_V57[attackerId];
+  const defender = FACTIONS_V57[targetTownship.owner];
+  if (!attacker || !defender || attackerId === targetTownship.owner) return false;
+
+  // 高司單位無視鄰接，全圖投射
+  if (attacker.ignoreAdjacency) return true;
+
+  // 檢查是否攻擊外島（金馬）或澎湖：攻擊方必須擁有至少一個港口/樞紐大港
+  if (defender.requirePortToBeAttacked && targetTownship.isIsland) {
+    const attackerHasPort = Object.values(worldState.townships).some(
+      (t) => t.owner === attackerId && (t.isPort || t.isMajorPort)
+    );
+    if (!attackerHasPort) return false;
+  }
+
+  // 外島與澎湖特權：可直接登陸本島任意沿海鄉鎮
+  if (attacker.canLandAnyCoast && targetTownship.isCoast && !targetTownship.isIsland) {
+    return true;
+  }
+
+  // 一般陸地鄰接或港口航線判定
+  return (targetTownship.neighbors || []).some(
+    (nid) => worldState.townships[nid]?.owner === attackerId
+  );
+}
+
+// ============================================================================
+// 4. 傷害、減傷、補血與佔領結算
+// ============================================================================
+
+/**
+ * 計算防禦方最終受擊倍率 (dmgTakenMult)
+ */
+export function getDamageTakenMultiplier(targetTownship, worldState) {
+  const defender = FACTIONS_V57[targetTownship.owner];
+  let mult = targetTownship.isMountain ? V57_CONFIG.SECOND_ZONE_MOUNTAIN_MULT : 1.0;
+
+  if (!defender) return mult;
+
+  // 第二作戰區（花東）：所有領土皆享山地防禦加成 (0.6)，不與原生山地疊加
+  if (defender.allTerritoryMountainDefense) {
+    mult = Math.min(mult, V57_CONFIG.SECOND_ZONE_MOUNTAIN_MULT);
+  }
+
+  // 憲兵指揮部（衛戍區內減傷 45%）
+  if (defender.id === 'mp' && targetTownship.county === defender.garrisonCounty) {
+    mult = Math.min(mult, defender.garrisonDmgTakenMult);
+  }
+
+  // 第四作戰區（未解除前易傷 +20%）
+  if (defender.id === 'zone4' && !hasZone4UnlockedDebuff(worldState)) {
+    mult *= defender.initialDmgTakenMult;
+  }
+
+  // 第五作戰區（原始領土被 2 個以上敵對單位包圍時減傷 +20%）
+  if (isZone5InternalLineActive(targetTownship, worldState)) {
+    mult *= 0.80;
+  }
+
+  return mult;
+}
+
+/**
+ * 1.5 秒單區 1,500 傷害上限過濾器
+ */
+export function applyDamageCap(township, rawDamage, now = Date.now()) {
+  if (!township.dmgWindowStart || now - township.dmgWindowStart > V57_CONFIG.DAMAGE_CAP_WINDOW_MS) {
+    township.dmgWindowStart = now;
+    township.dmgWindowAccum = 0;
+  }
+
+  const remainingCap = Math.max(0, V57_CONFIG.DAMAGE_CAP_MAX - township.dmgWindowAccum);
+  const finalDamage = Math.min(rawDamage, remainingCap);
+  township.dmgWindowAccum += finalDamage;
+  return finalDamage;
+}
+
+/**
+ * 執行一次玩家攻擊點擊（支援一般單點與高司全縣市 200 平均分攤）
+ * @returns {Array<{townshipId: string, damageDealt: number, captured: boolean}>}
+ */
+export function executeAttack({
+  attackerId,
+  targetTownshipId,
+  worldState,
+  isJointCommandActive = false, // 是否開啟聯戰命令 (2x)
+  isSupplied = true,            // 目標是否處於補給狀態（斷補易傷 +50%）
+  sourceTownshipId = null,      // 若為五戰區從原始領土發動反擊，用於判定攻擊 +25%
+}) {
+  const attacker = FACTIONS_V57[attackerId];
+  const target = worldState.townships[targetTownshipId];
+  if (!attacker || !target) return [];
+
+  if (!canAttackTownship(attackerId, target, worldState)) return [];
+
+  const results = [];
+  const jointMult = isJointCommandActive ? 2.0 : 1.0;
+
+  // --- 分支 A：高司單位全縣市平均分攤 (總威力 200，不設單區上限) ---
+  if (attacker.isCountySpreadAttack) {
+    const enemyTownshipsInCounty = Object.values(worldState.townships).filter(
+      (t) => t.county === target.county && t.owner !== attackerId
+    );
+    if (enemyTownshipsInCounty.length === 0) return [];
+
+    const totalPower = attacker.baseAtk * jointMult; // 基礎 200
+    const avgDmg = totalPower / enemyTownshipsInCounty.length;
+
+    for (const t of enemyTownshipsInCounty) {
+      const defMult = getDamageTakenMultiplier(t, worldState);
+      const supplyMult = !isSupplied && !FACTIONS_V57[t.owner]?.noSupplyCut ? 1.5 : 1.0;
+      const cappedDmg = applyDamageCap(t, Math.round(avgDmg * defMult * supplyMult));
+      const captured = applyHpAndCheckCapture(t, attackerId, cappedDmg, worldState);
+      results.push({ townshipId: t.id, damageDealt: cappedDmg, captured });
     }
+    return results;
+  }
 
-    function getFactionByCounty(c) {
-      if (c.includes('臺北市')) return 'mp';
-      if (c.includes('澎湖')) return 'f1';
-      if (c.includes('花蓮') || c.includes('臺東')) return 'f2';
-      if (c.includes('基隆') || c.includes('新北') || c.includes('桃園') || c.includes('新竹') || c.includes('宜蘭')) return 'f3';
-      if (c.includes('嘉義') || c.includes('臺南') || c.includes('高雄') || c.includes('屏東')) return 'f4';
-      if (c.includes('苗栗') || c.includes('臺中') || c.includes('彰化') || c.includes('南投') || c.includes('雲林')) return 'f5';
-      if (c.includes('金門') || c.includes('連江')) return 'f6';
-      return 'f3';
+  // --- 分支 B：一般單位單點攻擊 ---
+  let atkPower = attacker.baseAtk * jointMult;
+
+  // 第五作戰區：若由原始五戰區領土反擊且該處被包圍，攻擊 +25%
+  if (attackerId === 'zone5' && sourceTownshipId) {
+    const sourceTown = worldState.townships[sourceTownshipId];
+    if (sourceTown && isZone5InternalLineActive(sourceTown, worldState)) {
+      atkPower *= 1.25;
     }
+  }
 
-    function getTerrainInfo(county, town) {
-      const isHub = HUB_PORTS.some(h => h.match(county, town));
-      const isCoast = isHub || COAST_KEYWORDS.some(k => town.includes(k));
-      if (county.includes('臺北市')) return { type: 'metro', label: '首都衛戍', badgeClass: 'bg-rose-900 text-rose-200', maxHp: 30000, dmgTakenMult: 0.55, atkMult: 1.0, energyGain: 8, isPort: false, isHub: false, bonusText: '憲兵鐵衛｜減傷 45%＋氣條 +8%' };
-      if (isHub) return { type: 'hub', label: '樞紐大港', badgeClass: 'bg-sky-900 text-sky-200', maxHp: 20000, dmgTakenMult: 1.0, atkMult: 1.2, energyGain: 7, isPort: true, isHub: true, bonusText: '本島海運節點｜攻防 +20%' };
-      if (MOUNTAIN_KEYWORDS.some(k => town.includes(k) || (k === '信義鄉' && town.includes('信義') && county.includes('南投')))) return { type: 'mountain', label: '山區高地', badgeClass: 'bg-emerald-900 text-emerald-200', maxHp: 15000, dmgTakenMult: 0.6, atkMult: 1.0, energyGain: 4, isPort: false, isHub: false, bonusText: '防禦 +40%（敵方攻擊減傷）' };
-      if (SIX_METROS.includes(county)) return { type: 'metro', label: '六都核心', badgeClass: 'bg-yellow-900 text-yellow-200', maxHp: 25000, dmgTakenMult: 1.0, atkMult: 1.0, energyGain: 8, isPort: isCoast, isHub: false, bonusText: '高血量｜每次點擊氣條 +8%' };
-      if (isCoast) return { type: 'coast', label: '沿海港區', badgeClass: 'bg-cyan-900 text-cyan-200', maxHp: 12000, dmgTakenMult: 1.0, atkMult: 1.2, energyGain: 5, isPort: true, isHub: false, bonusText: '搶灘加成｜攻防 +20%' };
-      return { type: 'plain', label: '一般平原', badgeClass: 'bg-gray-800 text-gray-200', maxHp: 10000, dmgTakenMult: 1.0, atkMult: 1.0, energyGain: 4, isPort: false, isHub: false, bonusText: '標準作戰數值' };
+  const defMult = getDamageTakenMultiplier(target, worldState);
+  const supplyMult = !isSupplied && !FACTIONS_V57[target.owner]?.noSupplyCut ? 1.5 : 1.0;
+  const cappedDmg = applyDamageCap(target, Math.round(atkPower * defMult * supplyMult));
+  const captured = applyHpAndCheckCapture(target, attackerId, cappedDmg, worldState);
+
+  results.push({ townshipId: target.id, damageDealt: cappedDmg, captured });
+  return results;
+}
+
+/**
+ * 扣除血量並處理佔領與解鎖事件
+ */
+function applyHpAndCheckCapture(township, attackerId, damage, worldState) {
+  township.hp = Math.max(0, township.hp - damage);
+  if (township.hp > 0) return false;
+
+  const attacker = FACTIONS_V57[attackerId];
+  township.owner = attackerId;
+
+  // 憲兵在臺北市衛戍區內維持 30,000 HP 上限
+  if (attackerId === 'mp' && township.county === '臺北市') {
+    township.maxHp = attacker.garrisonMaxHp;
+  }
+
+  // 澎湖（第一作戰區）打下土地直接以 85% 血量落地，其他為 60%
+  township.hp = Math.round(township.maxHp * (attacker.captureHpRatio || V57_CONFIG.DEFAULT_CAPTURE_HP_RATIO));
+
+  // 第四作戰區解鎖判定
+  if (attackerId === 'zone4' && !worldState.meta?.zone4DebuffUnlocked) {
+    if (hasZone4UnlockedDebuff(worldState)) {
+      if (!worldState.meta) worldState.meta = {};
+      worldState.meta.zone4DebuffUnlocked = true;
     }
+  }
 
-    const CLICK_COOLDOWN_MS = 165;
-    let lastClickTime = 0;
-    let playerFaction = localStorage.getItem('tw_mp_faction') || 'f3';
-    let energy = 0, multiplier = 1, buffTimeout = null, currentFilter = 'all';
-    let townsData = [], townGroups = {}, initialCapitals = {}, capitals = {};
-    let pendingUpdates = {}, pendingDmgCap = {}, pendingClicks = {}, townClicks = {};
-    let lastChatIds = new Set(), gameEndedThisWeek = false;
-    let svgSelection, mapGroup, routesGroup, watermarkGroup, zoomBehavior, pathGen;
+  return true;
+}
 
-    function init() {
-      renderFactionModal();
-      updateFactionUI();
-      loadTaiwanTownTopoJSON();
-      setInterval(flushPendingUpdates, 1500);
-      setInterval(syncFromCloud, 3500);
-      setInterval(updateWeekCountdown, 1000);
-      updateWeekCountdown();
-    }
+/**
+ * 執行一次防守補血
+ */
+export function executeHeal(townshipId, worldState) {
+  const township = worldState.townships[townshipId];
+  if (!township || township.hp >= township.maxHp) return 0;
 
-    function updateWeekCountdown() {
-      const now = new Date();
-      const day = now.getDay();
-      const daysUntilSunEnd = (day === 0) ? 0 : (7 - day);
-      const target = new Date(now.getFullYear(), now.getMonth(), now.getDate() + daysUntilSunEnd, 23, 59, 59);
-      const diff = Math.max(0, target - now);
-      const d = Math.floor(diff / 86400000), h = Math.floor((diff % 86400000) / 3600000), m = Math.floor((diff % 3600000) / 60000), s = Math.floor((diff % 60000) / 1000);
-      document.getElementById('weekCountdown').textContent = `週重置 ${d}天${h}時${m}分${s}秒`;
-      if (diff <= 1000 && townsData.length > 0) autoWeeklyReset();
-    }
+  const owner = FACTIONS_V57[township.owner];
+  let healAmount = V57_CONFIG.DEFAULT_HEAL_RATE * (owner?.baseHealMult || 1.0);
 
-    async function autoWeeklyReset() {
-      townsData.forEach(t => { t.owner = getFactionByCounty(t.county); t.hp = t.maxHp; });
-      townClicks = {}; assignSpecialStrongholds(); assignInitialCapitals();
-      gameEndedThisWeek = false;
-      document.getElementById('endedBanner').classList.add('hidden');
-      document.getElementById('victoryModal').classList.add('hidden');
-      await pushFullMapToCloud();
-      try { await fetch(`${DB_URL}/clicks.json`, { method: 'DELETE' }); } catch (e) {}
-      await postCloudChat('system', '每週日 24:00 已到，全服自動重置，新一輪戰役開始！', '系統');
-      syncFromCloud();
-    }
+  // 第五作戰區：原始領土被 2 個以上敵對單位包圍時，補血 +25%
+  if (isZone5InternalLineActive(township, worldState)) {
+    healAmount *= 1.25;
+  }
 
-    function checkFullMapVictory() {
-      if (townsData.length === 0 || gameEndedThisWeek) return;
-      const firstOwner = townsData[0].owner;
-      if (townsData.every(t => t.owner === firstOwner)) {
-        gameEndedThisWeek = true;
-        document.getElementById('endedBanner').classList.remove('hidden');
-        triggerGameEnd(`【${FACTIONS[firstOwner].name}】100% 統一全台灣！`);
-      }
-    }
+  const finalHeal = Math.round(healAmount);
+  township.hp = Math.min(township.maxHp, township.hp + finalHeal);
+  return finalHeal;
+}
 
-    function triggerGameEnd(reason) {
-      const counts = {}; Object.keys(FACTIONS).forEach(k => counts[k] = 0);
-      townsData.forEach(t => counts[t.owner]++);
-      const top = Object.entries(counts).sort((a, b) => b[1] - a[1])[0];
-      document.getElementById('victoryTitle').textContent = reason;
-      document.getElementById('victoryDesc').textContent = `本輪勝出陣營為【${FACTIONS[top[0]].name}】，共佔領 ${top[1]} / ${townsData.length} 個鄉鎮（100% 統一）！`;
-      const topBattles = townsData.map(t => ({ name: t.fullName, clicks: townClicks[t.id] || 0 })).sort((a, b) => b.clicks - a.clicks).slice(0, 3);
-      const medals = ['🥇', '🥈', '🥉'];
-      document.getElementById('topBattlesList').innerHTML = topBattles.map((b, i) => `<div class="flex justify-between"><span>${medals[i]} ${b.name}</span><span class="font-mono-tech text-amber-300 font-bold">${b.clicks.toLocaleString()} 次</span></div>`).join('');
-      document.getElementById('victoryModal').classList.remove('hidden');
-    }
+/**
+ * 執行空軍炸射（自動尊重憲兵衛戍區與高司全領土免疫規則）
+ */
+export function executeAirstrike(targetTownshipId, rawDamage, worldState) {
+  const target = worldState.townships[targetTownshipId];
+  if (!target) return { blocked: true, reason: 'not_found', damageDealt: 0 };
 
-    function setSyncBadge(ok, text) {
-      const el = document.getElementById('syncStatus'); el.textContent = text;
-      el.className = ok ? 'text-[10px] bg-emerald-950 border border-emerald-500 text-emerald-300 px-2 py-0.5 rounded font-mono-tech' : 'text-[10px] bg-red-950 border border-red-500 text-red-300 px-2 py-0.5 rounded font-mono-tech';
-    }
+  if (isImmuneToAirstrike(target)) {
+    return { blocked: true, reason: 'airstrike_immune', damageDealt: 0 };
+  }
 
-    // 載入並徹底合併所有同名破碎鄉鎮與 (海) 區塊
-    async function loadTaiwanTownTopoJSON() {
-      const urls = ['https://cdn.jsdelivr.net/gh/g0v/twgeojson@master/json/twTown1982.topo.json', 'https://raw.githubusercontent.com/ronnywang/twgeojson/master/twtown2010.topo.json'];
-      let topo = null;
-      for (const url of urls) { try { const res = await fetch(url); if (res.ok) { topo = await res.json(); break; } } catch (e) {} }
-      if (!topo) { document.getElementById('mapLoading').innerHTML = `<p class="text-red-400 font-bold text-sm">圖資載入失敗。</p>`; return; }
+  const defMult = getDamageTakenMultiplier(target, worldState);
+  const cappedDmg = applyDamageCap(target, Math.round(rawDamage * defMult));
+  target.hp = Math.max(0, target.hp - cappedDmg);
 
-      const objKey = Object.keys(topo.objects)[0];
-      const geojson = topojson.feature(topo, topo.objects[objKey]);
-      const neighborLists = topojson.neighbors(topo.objects[objKey].geometries);
-
-      // 建立原始索引 -> 合併後鄉鎮 Key 的映射
-      const mergedMap = new Map();
-      const rawIdxToKey = [];
-
-      geojson.features.forEach((feat, rawIdx) => {
-        const p = feat.properties || {};
-        const county = normalizeCountyName(p.COUNTYNAME || p.county || p.C_Name || '未知縣市');
-        const town = normalizeTownName(p.TOWNNAME || p.town || p.T_Name || `鄉鎮${rawIdx}`);
-        const key = `${county} ${town}`;
-        rawIdxToKey[rawIdx] = key;
-
-        if (!mergedMap.has(key)) {
-          const owner = getFactionByCounty(county);
-          const terrain = getTerrainInfo(county, town);
-          mergedMap.set(key, {
-            key, county, name: town, fullName: key, owner, terrain,
-            hp: terrain.maxHp, maxHp: terrain.maxHp,
-            rawNeighborSet: new Set(), neighbors: [],
-            supplied: true, features: [], centroid: [0, 0]
-          });
-        }
-        const entry = mergedMap.get(key);
-        entry.features.push(feat);
-        (neighborLists[rawIdx] || []).forEach(nRawIdx => entry.rawNeighborSet.add(nRawIdx));
-      });
-
-      townsData = Array.from(mergedMap.values()).map((entry, idx) => {
-        entry.idx = idx;
-        entry.id = `t_${idx}`;
-        return entry;
-      });
-
-      const keyToIdx = new Map();
-      townsData.forEach(t => keyToIdx.set(t.key, t.idx));
-
-      townsData.forEach(t => {
-        const nSet = new Set();
-        t.rawNeighborSet.forEach(rawN => {
-          const nKey = rawIdxToKey[rawN];
-          const nIdx = keyToIdx.get(nKey);
-          if (nIdx !== undefined && nIdx !== t.idx) nSet.add(nIdx);
-        });
-        t.neighbors = Array.from(nSet);
-      });
-
-      assignSpecialStrongholds(); assignInitialCapitals(); drawRealMap(geojson); await syncFromCloud(true);
-      document.getElementById('mapLoading').classList.add('hidden');
-    }
-
-    function assignSpecialStrongholds() {
-      [...new Set(townsData.map(t => t.county))].forEach(county => {
-        if (county.includes('臺北市')) return;
-        const c = townsData.filter(t => t.county === county && !t.terrain.isHub);
-        if (c.length >= 2) c[Math.floor(c.length / 2)].owner = 'reserve';
-      });
-      const hqSpot = townsData.find(t => t.county.includes('臺北市') && (t.name.includes('內湖') || t.name.includes('松山')));
-      if (hqSpot) hqSpot.owner = 'hq';
-    }
-    function assignInitialCapitals() {
-      Object.keys(FACTIONS).forEach(fid => {
-        const hints = FACTIONS[fid].capitalHint;
-        let pick = townsData.find(t => t.owner === fid && hints.some(h => t.name.includes(h)));
-        if (!pick) pick = townsData.find(t => t.owner === fid);
-        if (pick) { initialCapitals[fid] = pick.idx; capitals[fid] = pick.idx; }
-      });
-    }
-
-    async function syncFromCloud(isFirst = false) {
-      if (townsData.length === 0) return;
-      try {
-        const res = await fetch(`${DB_URL}/towns.json`);
-        if (!res.ok) throw new Error('HTTP ' + res.status);
-        const cloudTowns = await res.json();
-        if (!cloudTowns && isFirst) { await pushFullMapToCloud(); setSyncBadge(true, '🟢 雲端連線中'); return; }
-        if (cloudTowns) {
-          Object.keys(cloudTowns).forEach(id => {
-            const idx = parseInt(id.replace('t_', ''), 10);
-            if (!isNaN(idx) && townsData[idx] && !pendingUpdates[id]) {
-              townsData[idx].owner = cloudTowns[id].o;
-              townsData[idx].hp = Math.min(townsData[idx].maxHp, cloudTowns[id].h);
-            }
-          });
-        }
-        try { const clkRes = await fetch(`${DB_URL}/clicks.json`); if (clkRes.ok) { const d = await clkRes.json(); if (d) townClicks = d; } } catch (e) {}
-        recomputeSupplyAndCapitals(); checkFullMapVictory(); refreshAllVisuals(); updateStats(); setSyncBadge(true, '🟢 雲端連線中');
-        const chatRes = await fetch(`${DB_URL}/chat.json?orderBy="$key"&limitToLast=25`);
-        if (chatRes.ok) { const msgs = await chatRes.json(); if (msgs) Object.entries(msgs).forEach(([k, v]) => { if (!lastChatIds.has(k)) { lastChatIds.add(k); addChatMessage(v.type || 'ally', v.text, v.sender || ''); } }); }
-      } catch (e) { setSyncBadge(false, '🔴 同步失敗'); }
-    }
-
-    async function pushFullMapToCloud() { const p = {}; townsData.forEach(t => { p[t.id] = { o: t.owner, h: t.hp }; }); await fetch(`${DB_URL}/towns.json`, { method: 'PUT', body: JSON.stringify(p) }); }
-    async function flushPendingUpdates() {
-      const keys = Object.keys(pendingUpdates), clickKeys = Object.keys(pendingClicks); pendingDmgCap = {};
-      if (keys.length > 0) { const batch = { ...pendingUpdates }; pendingUpdates = {}; try { await fetch(`${DB_URL}/towns.json`, { method: 'PATCH', body: JSON.stringify(batch) }); } catch (e) { pendingUpdates = { ...batch, ...pendingUpdates }; } }
-      if (clickKeys.length > 0) { const cBatch = {}; clickKeys.forEach(id => { cBatch[id] = (townClicks[id] || 0); }); pendingClicks = {}; try { await fetch(`${DB_URL}/clicks.json`, { method: 'PATCH', body: JSON.stringify(cBatch) }); } catch (e) {} }
-    }
-    async function resetCloudConfirm() {
-      const pin = prompt('請輸入管理員重置密碼：');
-      if (pin !== ADMIN_PIN) { if (pin !== null) alert('密碼錯誤！'); return; }
-      if (!confirm('確定要將全服鄉鎮與點擊紀錄重置回開局狀態嗎？')) return;
-      townsData.forEach(t => { t.owner = getFactionByCounty(t.county); t.hp = t.maxHp; });
-      townClicks = {}; assignSpecialStrongholds(); assignInitialCapitals(); gameEndedThisWeek = false;
-      document.getElementById('endedBanner').classList.add('hidden');
-      await pushFullMapToCloud(); try { await fetch(`${DB_URL}/clicks.json`, { method: 'DELETE' }); } catch (e) {}
-      await postCloudChat('system', '管理員已重置全服地圖，新一輪戰役開始！', '系統'); syncFromCloud();
-    }
-    async function postCloudChat(type, text, sender) { try { await fetch(`${DB_URL}/chat.json`, { method: 'POST', body: JSON.stringify({ type, text, sender, ts: Date.now() }) }); } catch (e) {} }
-
-    function drawRealMap(geojson) {
-      const container = document.getElementById('mapContainer');
-      const width = container.clientWidth || 720, height = container.clientHeight || 620;
-      svgSelection = d3.select('#taiwanMapSvg').attr('viewBox', `0 0 ${width} ${height}`);
-      const defs = svgSelection.append('defs');
-      const pat = defs.append('pattern').attr('id', 'cutSupplyPattern').attr('width', 6).attr('height', 6).attr('patternUnits', 'userSpaceOnUse').attr('patternTransform', 'rotate(45)');
-      pat.append('rect').attr('width', 6).attr('height', 6).attr('fill', 'rgba(15,23,18,0.4)');
-      pat.append('line').attr('x1', 0).attr('y1', 0).attr('x2', 0).attr('y2', 6).attr('stroke', '#facc15').attr('stroke-width', 1.6).attr('stroke-opacity', 0.6);
-      zoomBehavior = d3.zoom().scaleExtent([1, 24]).on('zoom', e => {
-        mapGroup.attr('transform', e.transform); routesGroup.attr('transform', e.transform); watermarkGroup.attr('transform', e.transform);
-      });
-      svgSelection.call(zoomBehavior);
-      mapGroup = svgSelection.append('g'); routesGroup = svgSelection.append('g'); watermarkGroup = svgSelection.append('g').style('pointer-events', 'none');
-      const projection = d3.geoMercator().fitExtent([[24, 24], [width - 24, height - 24]], geojson);
-      pathGen = d3.geoPath().projection(projection);
-
-      // 合併多邊形為單一鄉鎮繪製路徑（點任何一塊都代表整個鄉鎮）
-      townsData.forEach(d => {
-        const combinedGeom = { type: 'FeatureCollection', features: d.features };
-        d.combinedPath = pathGen(combinedGeom);
-        d.centroid = pathGen.centroid(combinedGeom);
-      });
-
-      mapGroup.selectAll('path').data(townsData).enter().append('path')
-        .attr('d', d => d.combinedPath).attr('class', 'town-path')
-        .on('mouseenter', (_, d) => { showTooltip(d); drawSeaRoutesFor(d); })
-        .on('mouseleave', () => { hideTooltip(); clearSeaRoutes(); })
-        .on('click', (event, d) => handleTownClick(event, d));
-    }
-
-    function drawSeaRoutesFor(d) {
-      clearSeaRoutes(); if (!d.terrain.isPort) return;
-      const targets = d.terrain.isHub ? townsData.filter(t => t.idx !== d.idx && t.terrain.isPort) : getFixedSeaNeighbors(d);
-      routesGroup.selectAll('path').data(targets).enter().append('path').attr('class', 'sea-route-line').attr('d', t => {
-        const [x1, y1] = d.centroid, [x2, y2] = t.centroid;
-        return `M${x1},${y1} Q${(x1+x2)/2},${(y1+y2)/2 - Math.min(40, Math.hypot(x2-x1,y2-y1)*0.16)} ${x2},${y2}`;
-      });
-    }
-    function clearSeaRoutes() { if (routesGroup) routesGroup.selectAll('*').remove(); }
-    function getFixedSeaNeighbors(d) {
-      const res = []; FIXED_SEA_ROUTES.forEach(([a, b]) => { if (d.name.includes(a)) { const t = townsData.find(x => x.name.includes(b)); if (t) res.push(t); } else if (d.name.includes(b)) { const t = townsData.find(x => x.name.includes(a)); if (t) res.push(t); } }); return res;
-    }
-
-    function canAttackTown(t, fid) {
-      if (t.owner === fid) return false;
-      if (fid === 'hq') return true;
-      if (fid === 'f6' && t.terrain.isPort) return true;
-      if (t.neighbors.some(n => townsData[n] && townsData[n].owner === fid)) return true;
-      if (t.terrain.isPort) { if (townsData.some(x => x.owner === fid && x.terrain.isHub)) return true; if (getFixedSeaNeighbors(t).some(n => n.owner === fid)) return true; }
-      return t.neighbors.length === 0;
-    }
-    function isHqLost(fid) { const i = initialCapitals[fid]; return i !== undefined && townsData[i] && townsData[i].owner !== fid; }
-
-    function recomputeSupplyAndCapitals() {
-      townsData.forEach(t => t.supplied = (t.owner === 'reserve' || t.owner === 'hq'));
-      Object.keys(FACTIONS).forEach(fid => {
-        const my = townsData.filter(t => t.owner === fid); if (!my.length) { delete capitals[fid]; return; }
-        const initIdx = initialCapitals[fid];
-        capitals[fid] = (initIdx !== undefined && townsData[initIdx].owner === fid) ? initIdx : my.sort((a, b) => b.maxHp - a.maxHp)[0].idx;
-        if (fid === 'reserve' || fid === 'hq') return;
-        const q = [capitals[fid]], v = new Set([capitals[fid]]);
-        my.forEach(t => { if (t.terrain.isHub && !v.has(t.idx)) { v.add(t.idx); q.push(t.idx); } });
-        while (q.length) { const curr = townsData[q.shift()]; curr.supplied = true; curr.neighbors.forEach(n => { if (townsData[n] && townsData[n].owner === fid && !v.has(n)) { v.add(n); q.push(n); } }); }
-      });
-      const b = document.getElementById('hqPenaltyBanner');
-      if (isHqLost(playerFaction)) {
-        document.getElementById('hqPenaltyText').textContent = `🚨 【初始指揮所失守懲罰】「${townsData[initialCapitals[playerFaction]]?.fullName || '原址'}」已失守！全軍攻防 -25%，直到奪回！`;
-        b.classList.remove('hidden');
-      } else b.classList.add('hidden');
-    }
-
-    function refreshAllVisuals() {
-      d3.selectAll('.town-path').each(function(d) {
-        const isMine = d.owner === playerFaction, isFront = !isMine && canAttackTown(d, playerFaction), f = FACTIONS[d.owner];
-        d3.select(this).attr('fill', d.supplied ? f.dark : 'url(#cutSupplyPattern)').attr('fill-opacity', d.supplied ? (0.45 + (d.hp / d.maxHp) * 0.55) : 0.92)
-          .classed('town-frontline', isFront).classed('town-locked', !isMine && !isFront)
-          .classed('town-dimmed', () => {
-            if (currentFilter === 'all') return false; if (currentFilter === 'frontline') return !isFront;
-            if (currentFilter === 'hq') return d.owner !== 'hq'; if (currentFilter === 'mp') return d.owner !== 'mp';
-            if (currentFilter === 'reserve') return d.owner !== 'reserve'; if (currentFilter === 'cut') return d.supplied; return true;
-          });
-      });
-
-      watermarkGroup.selectAll('*').remove();
-      Object.values(FACTIONS).forEach(f => {
-        const owned = townsData.filter(t => t.owner === f.id && Number.isFinite(t.centroid[0]) && Number.isFinite(t.centroid[1]));
-        if (owned.length === 0) return;
-        const avgX = d3.mean(owned, d => d.centroid[0]);
-        const avgY = d3.mean(owned, d => d.centroid[1]);
-        const fontSize = Math.max(8, Math.min(28, 7 + Math.sqrt(owned.length) * 1.15));
-        watermarkGroup.append('text').attr('class', 'hoi-watermark').attr('x', avgX).attr('y', avgY)
-          .attr('font-size', `${fontSize}px`).attr('fill', '#ffffff').attr('fill-opacity', owned.length > 3 ? 0.36 : 0.25).text(f.name);
-      });
-    }
-
-    function openTargetListModal() {
-      const box = document.getElementById('targetListBody');
-      const list = townsData.filter(t => (t.owner !== playerFaction && canAttackTown(t, playerFaction)) || (t.owner === playerFaction && t.supplied) || t.terrain.isHub);
-
-      list.sort((a, b) => {
-        const aIsAtk = (a.owner !== playerFaction && canAttackTown(a, playerFaction)) ? 1 : 0;
-        const bIsAtk = (b.owner !== playerFaction && canAttackTown(b, playerFaction)) ? 1 : 0;
-        if (aIsAtk !== bIsAtk) return bIsAtk - aIsAtk;
-        return a.hp - b.hp;
-      });
-
-      if (list.length === 0) box.innerHTML = `<p class="text-gray-400 text-center py-4">目前沒有可操作的目標。</p>`;
-      else box.innerHTML = list.slice(0, 60).map(t => {
-        const f = FACTIONS[t.owner], isMine = t.owner === playerFaction;
-        const borderCls = isMine ? 'border-emerald-700/70 hover:bg-emerald-950/60' : 'border-red-600/70 hover:bg-red-950/60';
-        const tagCls = isMine ? 'text-emerald-300' : 'text-red-400', tagText = isMine ? '補血' : '攻擊';
-        return `<button onclick="executeActionOnTown('${t.id}')" class="w-full text-left flex items-center justify-between bg-[#121814] border ${borderCls} rounded-xl px-3.5 py-2.5 transition active:scale-[0.98]"><div><div class="font-bold text-white flex items-center gap-1.5 text-sm"><span class="w-2.5 h-2.5 rounded-full shrink-0" style="background:${f.color}"></span><span>${t.terrain.isHub ? '⚓ ' : ''}${t.fullName}</span></div><div class="text-[11px] text-gray-400 font-mono-tech mt-0.5">HP: ${t.hp.toLocaleString()} / ${t.maxHp.toLocaleString()}</div></div><span class="text-xs font-black ${tagCls} shrink-0">${tagText}</span></button>`;
-      }).join('');
-      document.getElementById('targetListModal').classList.remove('hidden');
-    }
-
-    function executeActionOnTown(id) {
-      const t = townsData.find(x => x.id === id); if (!t) return;
-      handleTownClick({ clientX: window.innerWidth / 2, clientY: window.innerHeight / 2 }, t);
-      openTargetListModal();
-    }
-
-    function handleTownClick(evt, d) {
-      if (gameEndedThisWeek) { spawnFloatingText(evt.clientX, evt.clientY, '戰役已結束，等待週日重置！', '#facc15'); return; }
-      const now = Date.now(); if (now - lastClickTime < CLICK_COOLDOWN_MS) return; lastClickTime = now;
-      const penaltyMult = isHqLost(playerFaction) ? 0.75 : 1.0;
-      const basePower = Math.round(50 * multiplier * (d.terrain.atkMult || 1) * penaltyMult);
-
-      if (d.owner === playerFaction) {
-        if (!d.supplied) { spawnFloatingText(evt.clientX, evt.clientY, '斷補中無法補血！', '#facc15'); return; }
-        const heal = Math.round(basePower * (playerFaction === 'reserve' ? 2.0 : 1.0));
-        d.hp = Math.min(d.maxHp, d.hp + heal);
-        townClicks[d.id] = (townClicks[d.id] || 0) + 1; pendingClicks[d.id] = true;
-        spawnFloatingText(evt.clientX, evt.clientY, `+${heal} 守備`, '#4ade80');
-      } else {
-        if (!canAttackTown(d, playerFaction)) {
-          if (playerFaction === 'reserve') {
-            const heal = Math.round(basePower * 1.5); d.hp = Math.min(d.maxHp, d.hp + heal);
-            pendingUpdates[d.id] = { o: d.owner, h: d.hp };
-            townClicks[d.id] = (townClicks[d.id] || 0) + 1; pendingClicks[d.id] = true;
-            spawnFloatingText(evt.clientX, evt.clientY, `協防 +${heal}`, '#bef264');
-            addEnergy(5); refreshAllVisuals(); showTooltip(d); return;
-          }
-          spawnFloatingText(evt.clientX, evt.clientY, '非前線且無航線！', '#fbbf24'); return;
-        }
-        const usedDmg = pendingDmgCap[d.id] || 0;
-        if (usedDmg >= MAX_DMG_PER_BATCH) { spawnFloatingText(evt.clientX, evt.clientY, '已達單區傷害上限！', '#fbbf24'); addEnergy(2); return; }
-        const rawDmg = Math.max(10, Math.round(basePower * d.terrain.dmgTakenMult * (d.supplied ? 1.0 : 1.5)));
-        const realDmg = Math.min(rawDmg, MAX_DMG_PER_BATCH - usedDmg);
-        pendingDmgCap[d.id] = usedDmg + realDmg;
-        d.hp -= realDmg; townClicks[d.id] = (townClicks[d.id] || 0) + 1; pendingClicks[d.id] = true;
-        spawnFloatingText(evt.clientX, evt.clientY, `-${realDmg}`, multiplier > 1 ? '#fde047' : '#f87171');
-        if (d.hp <= 0) {
-          const oldOwner = d.owner; d.owner = playerFaction; d.hp = Math.round(d.maxHp * 0.6);
-          if (initialCapitals[oldOwner] === d.idx) postCloudChat('system', `💥 【${FACTIONS[playerFaction].name}】攻陷【${FACTIONS[oldOwner].name}】初始指揮所「${d.fullName}」！`, '戰報');
-          else if (initialCapitals[playerFaction] === d.idx) postCloudChat('system', `🎉 【${FACTIONS[playerFaction].name}】奪回初始指揮所「${d.fullName}」，解除懲罰！`, '戰報');
-          else postCloudChat('system', `捷報！【${FACTIONS[playerFaction].name}】奪取「${d.fullName}」！`, '戰報');
-        }
-      }
-      pendingUpdates[d.id] = { o: d.owner, h: d.hp };
-      addEnergy(d.terrain.energyGain); recomputeSupplyAndCapitals(); checkFullMapVictory(); refreshAllVisuals(); showTooltip(d); updateStats();
-    }
-
-    function addEnergy(v) {
-      energy = Math.min(100, Math.round(energy + v));
-      document.getElementById('energyBar').style.width = `${energy}%`;
-      document.getElementById('energyText').textContent = `${energy}%`;
-      document.getElementById('btnCmdCenter').disabled = energy < 40;
-      document.getElementById('btnAirForce').disabled = energy < 60;
-      document.getElementById('btnLogistics').disabled = energy < 50;
-    }
-    function useSupport(type) {
-      if (gameEndedThisWeek) return;
-      if (type === 'cmd' && energy >= 40) { energy -= 40; multiplier = 2; clearTimeout(buffTimeout); const b = document.getElementById('buffBanner'); document.getElementById('buffBannerText').textContent = '🎖️ 聯戰命令：10 秒內傷害與補血 2x！'; b.classList.remove('hidden'); buffTimeout = setTimeout(() => { multiplier = 1; b.classList.add('hidden'); }, 10000); }
-      else if (type === 'air' && energy >= 60) { energy -= 60; townsData.filter(t => t.owner !== playerFaction).sort(()=>0.5-Math.random()).slice(0,20).forEach(t => { t.hp = Math.max(500, t.hp - 500); pendingUpdates[t.id] = { o: t.owner, h: t.hp }; }); postCloudChat('system', `【${FACTIONS[playerFaction].name}】呼叫空軍支援炸射 20 個目標 (-500 HP)！`, '戰報'); refreshAllVisuals(); }
-      else if (type === 'log' && energy >= 50) { energy -= 50; townsData.forEach(t => { if (t.owner === playerFaction && t.supplied) { t.hp = Math.min(t.maxHp, t.hp + 600); pendingUpdates[t.id] = { o: t.owner, h: t.hp }; } }); postCloudChat('system', `【${FACTIONS[playerFaction].name}】發動後勤補給 (+600 HP)！`, '戰報'); refreshAllVisuals(); }
-      addEnergy(0);
-    }
-    function showTooltip(d) {
-      const f = FACTIONS[d.owner], isMine = d.owner === playerFaction, isFront = !isMine && canAttackTown(d, playerFaction);
-      document.getElementById('ttName').textContent = d.fullName;
-      document.getElementById('ttFaction').textContent = `${f.name}（${isMine ? '我方' : '敵方'}）`;
-      document.getElementById('ttStatus').textContent = isMine ? '🛡️ 可點擊回防補血' : (isFront ? '⚔️ 可直接攻擊' : (playerFaction==='reserve'?'🤝 可跨區協防':'🔒 非前線'));
-      document.getElementById('ttSupply').textContent = (d.owner === 'reserve' || d.owner === 'hq') ? '📦 免斷補' : (d.supplied ? '📦 補給暢通' : '⚠️ 包圍斷補');
-      document.getElementById('ttClicks').textContent = `累計交戰：${(townClicks[d.id] || 0).toLocaleString()} 次`;
-      document.getElementById('ttBonus').textContent = d.terrain.bonusText;
-      const badge = document.getElementById('ttTerrainBadge'); badge.textContent = d.terrain.label; badge.className = `text-[10px] px-1.5 py-0.5 rounded font-bold ${d.terrain.badgeClass}`;
-      document.getElementById('ttHpText').textContent = `${d.hp.toLocaleString()} / ${d.maxHp.toLocaleString()}`;
-      document.getElementById('ttHpBar').style.width = `${Math.max(0, Math.min(100, (d.hp / d.maxHp) * 100))}%`;
-      document.getElementById('townTooltip').classList.remove('hidden');
-    }
-    function hideTooltip() { document.getElementById('townTooltip').classList.add('hidden'); }
-    function updateStats() {
-      const c = {}; Object.keys(FACTIONS).forEach(k => c[k] = 0); townsData.forEach(t => c[t.owner]++);
-      document.getElementById('territoryStats').innerHTML = Object.values(FACTIONS).map(f => `<div class="flex items-center gap-1 bg-[#121814] border border-[#2f3d33] px-1.5 py-0.5 rounded ${c[f.id]===0?'opacity-40':''}"><span class="w-2 h-2 rounded-full" style="background-color:${f.color}"></span><span>${f.flag}:${c[f.id]}</span></div>`).join('');
-    }
-    function spawnFloatingText(x, y, text, color) {
-      const el = document.createElement('div'); el.className = 'floating-text text-xs sm:text-sm'; el.style.left = `${x}px`; el.style.top = `${y}px`; el.style.color = color; el.textContent = text; document.body.appendChild(el); setTimeout(() => el.remove(), 780);
-    }
-    function setTerrainFilter(type) { currentFilter = type; document.querySelectorAll('.filter-btn').forEach(b => { const a = b.dataset.filter === type; b.classList.toggle('bg-amber-500', a); b.classList.toggle('text-black', a); b.classList.toggle('font-bold', a); b.classList.toggle('bg-[#253028]', !a); }); refreshAllVisuals(); }
-    function resetZoom() { if (svgSelection && zoomBehavior) svgSelection.transition().duration(450).call(zoomBehavior.transform, d3.zoomIdentity); }
-    function renderFactionModal() {
-      document.getElementById('factionOptionsGrid').innerHTML = Object.values(FACTIONS).map(f => `<button onclick="selectFaction('${f.id}')" class="flex items-center gap-3 p-3 rounded-xl bg-[#121814] border border-[#3a4a3f] hover:border-amber-400 transition text-left"><div class="w-7 h-7 rounded flex items-center justify-center font-black text-sm shrink-0" style="background-color:${f.color}; color:${f.id==='hq'||f.id==='f6'?'#000':'#fff'};">${f.flag}</div><div><div class="font-bold text-sm text-white">${f.name}</div><div class="text-xs text-gray-400">${f.desc}</div></div></button>`).join('');
-    }
-    function openFactionModal() { document.getElementById('factionModal').classList.remove('hidden'); }
-    function selectFaction(id) { playerFaction = id; localStorage.setItem('tw_mp_faction', id); document.getElementById('factionModal').classList.add('hidden'); updateFactionUI(); recomputeSupplyAndCapitals(); refreshAllVisuals(); }
-    function updateFactionUI() { document.getElementById('currentFactionName').textContent = FACTIONS[playerFaction].name; document.getElementById('currentFactionDot').style.backgroundColor = FACTIONS[playerFaction].color; }
-    const SENSITIVE_PATTERNS = [/\d+\s*(旅|營|連|排|班)/, /(指揮部地址|營區門牌|大門地址)/, /\d+\s*(號|巷|弄)/, /(經緯度|座標)\s*[:：]?\s*\d+/];
-    function handleChatSubmit(e) { e.preventDefault(); const i = document.getElementById('chatInput'), m = i.value.trim(); if (!m) return; if (SENSITIVE_PATTERNS.some(r => r.test(m))) addChatMessage('warning', '⚠️ 偵測到敏感字眼，保防官已攔截！'); else postCloudChat('ally', m, FACTIONS[playerFaction].name); i.value = ''; }
-    function addChatMessage(type, text, sender = '') {
-      const box = document.getElementById('chatMessages'), div = document.createElement('div');
-      if (type === 'system') { div.className = 'bg-amber-950/50 border border-amber-700/40 text-amber-200 px-2.5 py-1.5 rounded-lg'; div.textContent = `[系統] ${text}`; }
-      else if (type === 'warning') { div.className = 'bg-red-950/70 border border-red-500/60 text-red-200 px-2.5 py-1.5 rounded-lg font-bold'; div.textContent = text; }
-      else { div.className = 'bg-[#121814] border border-[#2c3a30] text-gray-200 px-2.5 py-1.5 rounded-lg'; div.textContent = `[${sender}] ${text}`; }
-      box.appendChild(div); box.scrollTop = box.scrollHeight;
-    }
-    window.addEventListener('DOMContentLoaded', init);
-  </script>
-</body>
-</html>
+  return { blocked: false, reason: null, damageDealt: cappedDmg };
+}
